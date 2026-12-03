@@ -1,0 +1,91 @@
+name: Build HackiOS (citrus)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_kernel:
+        description: "Build XNU kernel from source (requires downloading Theos + iPhoneOS16.5.sdk)"
+        required: false
+        default: "false"
+        type: boolean
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  build-citrus:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential git curl clang lld python3 perl xz-utils
+
+      - name: Ensure lld-link is available
+        run: |
+          if ! command -v lld-link >/dev/null 2>&1; then
+            sudo ln -sf "$(command -v lld)" /usr/local/bin/lld-link
+          fi
+          clang --version
+          lld-link --version || true
+
+      - name: Setup Theos + iPhoneOS16.5.sdk (optional kernel build)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_kernel }}
+        run: |
+          git clone --recursive https://github.com/theos/theos.git "$HOME/theos"
+          mkdir -p "$HOME/theos/sdks"
+          curl -fsSL https://github.com/theos/sdks/archive/refs/heads/master.tar.gz \
+            | tar -xz -C "$HOME/theos/sdks" --strip-components=1 "sdks-master/iPhoneOS16.5.sdk"
+          mkdir -p "$HOME/theos/toolchain/linux/iphone"
+          curl -fsSL https://github.com/kabiroberai/swift-toolchain-linux/releases/download/v2.2.0/toolchain.tar.xz \
+            -o /tmp/theos-toolchain.tar.xz || true
+
+      - name: Build xnuloader for citrus
+        run: |
+          mkdir -p out
+          xnuloader/build.sh citrus
+
+      - name: Build XNU kernel (if Theos SDK is present)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_kernel }}
+        run: |
+          if [ -d "$HOME/theos/sdks/iPhoneOS16.5.sdk" ]; then
+            SKIP="loader images boot" common/build.sh citrus
+          else
+            echo "Theos iPhoneOS16.5.sdk not found, using prebuilt/mach.development.bcm2837"
+          fi
+
+      - name: Pack out/citrus-boot.img (if citrus.dtb & SILICIUM_UEFI.fd are provided)
+        run: |
+          # Letakkan citrus.dtb dan SILICIUM_UEFI.fd (hasil build citrusPkg) di folder citrus-assets/
+          # atau sesuaikan path DTB= & UEFI_FD= di common/devices/citrus.conf
+          source common/devices/citrus.conf
+          [ -f "citrus-assets/citrus.dtb" ] && DTB="citrus-assets/citrus.dtb"
+          [ -f "citrus-assets/SILICIUM_UEFI.fd" ] && UEFI_FD="citrus-assets/SILICIUM_UEFI.fd"
+
+          if [ -f "$DTB" ] && [ -n "$UEFI_FD" ] && [ -f "$UEFI_FD" ]; then
+            L=xnuloader/loader.efi
+            [ -f "$L" ] || L=prebuilt/loader.efi
+            python3 xnuloader/mkpayload.py -o out/usb-payload.bin loader.efi="$L" --usb > /dev/null
+            FD_BASE="$FD_BASE" FD_SIZE="$FD_SIZE" PAYLOAD_BASE="$PAYLOAD_BASE" \
+              UEFI_FD="$UEFI_FD" DTB="$DTB" UEFI_TARGET="$UEFI_TARGET" \
+              python3 mkxnuimg.py -p out/usb-payload.bin -o out/citrus-boot.img
+          else
+            echo "::warning::Lewati packing out/citrus-boot.img: citrus.dtb ($DTB) atau UEFI_FD ($UEFI_FD) belum tersedia."
+            echo "Taruh citrus.dtb & SILICIUM_UEFI.fd (citrusPkg) di folder citrus-assets/ lalu jalankan ulang workflow."
+          fi
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: hackios-citrus-build
+          path: |
+            xnuloader/loader.efi
+            out/citrus-boot.img
+            out/kernel-build.log
+            xnu-src/xnu-8796.121.2/BUILD/obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837
+          if-no-files-found: warn

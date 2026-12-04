@@ -24,7 +24,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential git curl clang lld python3 perl xz-utils
+            build-essential git curl clang lld llvm python3 perl xz-utils
 
       - name: Ensure lld-link is available
         run: |
@@ -49,6 +49,13 @@ jobs:
         run: |
           mkdir -p out
           xnuloader/build.sh citrus
+
+      - name: Test compile ath10k (tools/mk-ath10k.sh)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_kernel }}
+        run: |
+          [ -d xnu-src ] || xnu/apply.sh
+          [ -x xnu-deps/host/bin/ld64 ] || xnu-deps/setup.sh
+          tools/mk-ath10k.sh
 
       - name: Build XNU kernel (if Theos SDK is present)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_kernel }}
@@ -87,5 +94,7 @@ jobs:
             xnuloader/loader.efi
             out/citrus-boot.img
             out/kernel-build.log
+            xnu-deps/build/ath10k/out/ath10k.o
+            xnu-deps/build/ath10k/out/stubs.txt
             xnu-src/xnu-8796.121.2/BUILD/obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837
           if-no-files-found: warn

@@ -22,11 +22,12 @@ if ! skip kernel; then
 	if [ -d "${THEOS:-$HOME/theos}/sdks/iPhoneOS16.5.sdk" ] && command -v clang >/dev/null; then
 		[ -d xnu-src ] || xnu/apply.sh
 		[ -x xnu-deps/host/bin/ld64 ] || xnu-deps/setup.sh
-		# Wi-Fi radio driver (phones with a WCN6750): fetched and built once
+		# Wi-Fi radio driver: ath11k (WCN6750) or ath10k (WCN3980)
 		[ "$WIFI_ATH11K" = 1 ] && [ ! -f xnu-deps/build/ath11k/out/ath11k.o ] && { tools/mk-ath11k.sh && tools/mk-wlfw.sh; }
+		[ "$WIFI_ATH10K" = 1 ] && [ ! -f xnu-deps/build/ath10k/out/ath10k.o ] && tools/mk-ath10k.sh
 		# the export check fails after the kernel is linked, on purpose (xnu/README.md): judge by the file
 		touch out/.kernel-start
-		./xnu-build.sh -j"$(nproc)" -k > out/kernel-build.log 2>&1 || true
+		WIFI_ATH10K=${WIFI_ATH10K:-0} ./xnu-build.sh -j"$(nproc)" -k > out/kernel-build.log 2>&1 || true
 		K=xnu-src/xnu-8796.121.2/BUILD/obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837
 		[ -f $K ] && { [ $K -nt out/.kernel-start ] || ! grep -q "error:" out/kernel-build.log; } &&
 			echo "build: kernel $(stat -c %s $K) bytes" || die "kernel build failed, see out/kernel-build.log"

@@ -50,6 +50,7 @@ jobs:
         run: |
           MU="$RUNNER_TEMP/Mu-Silicium"
           UEFI_FD="$MU/Build/citrusPkg/RELEASE_CLANGPDB/FV/SILICIUM_UEFI.fd"
+          ln -sfn "$MU" "$GITHUB_WORKSPACE/Mu-Silicium"
           mkdir -p out citrus-assets
           cp "$UEFI_FD" citrus-assets/SILICIUM_UEFI.fd
           source common/devices/citrus.conf
@@ -59,8 +60,9 @@ jobs:
             xnuloader/build.sh citrus && L=xnuloader/loader.efi
             python3 xnuloader/mkpayload.py -o out/usb-payload.bin loader.efi="$L" --usb > /dev/null
             FD_BASE="$FD_BASE" FD_SIZE="$FD_SIZE" PAYLOAD_BASE="$PAYLOAD_BASE" \
-              UEFI_FD="$UEFI_FD" DTB="$DTB" UEFI_TARGET="$UEFI_TARGET" \
+              BOOT_HEADER="$BOOT_HEADER" UEFI_FD="$UEFI_FD" DTB="$DTB" UEFI_TARGET="$UEFI_TARGET" \
               python3 mkxnuimg.py -p out/usb-payload.bin -o out/citrus-boot.img
+            cp "$MU/BootShim/BootShim.bin" citrus-assets/BootShim.bin
             ls -lh out/citrus-boot.img
           else
             echo "::warning::DTB ($DTB) tidak ditemukan, hanya meng-upload SILICIUM_UEFI.fd"
@@ -72,5 +74,7 @@ jobs:
           name: silicium-uefi-citrus
           path: |
             citrus-assets/SILICIUM_UEFI.fd
+            citrus-assets/BootShim.bin
             out/citrus-boot.img
           if-no-files-found: warn
+

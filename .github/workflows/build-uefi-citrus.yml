@@ -1,0 +1,76 @@
+name: Build Mu-Silicium UEFI (citrusPkg)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-uefi-citrus:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install UEFI build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential git curl lld nasm clang llvm gcc-aarch64-linux-gnu \
+            python3 python3-pip python3-venv
+
+      - name: Clone and patch Mu-Silicium
+        run: |
+          MU="$RUNNER_TEMP/Mu-Silicium"
+          git clone https://github.com/Project-Silicium/Mu-Silicium.git "$MU"
+          git -C "$MU" checkout -q "$(cat uefi/BASE)"
+          git -C "$MU" submodule update --init --recursive
+          git -C "$MU" apply --whitespace=nowarn "$GITHUB_WORKSPACE/uefi/mu-silicium.patch"
+          cp -r "$GITHUB_WORKSPACE/uefi/files/." "$MU/"
+
+      - name: Setup Python venv and mu_nasm workaround
+        run: |
+          MU="$RUNNER_TEMP/Mu-Silicium"
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -r "$MU/pip-requirements.txt"
+
+          D="$MU/Mu_Basecore/BaseTools/Bin/mu_nasm_extdep"
+          mkdir -p "$D/Linux-x86-64"
+          echo 'version: 20016.1.1' > "$D/extdep_state.yaml"
+          ln -sf /usr/bin/nasm "$D/Linux-x86-64/nasm"
+          ln -sf /usr/bin/ndisasm "$D/Linux-x86-64/ndisasm"
+
+      - name: Build Mu-Silicium citrusPkg (RELEASE)
+        run: |
+          MU="$RUNNER_TEMP/Mu-Silicium"
+          cd "$MU"
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python3 build_uefi.py -d citrus -r RELEASE
+          ls -lh "$MU/Build/citrusPkg/RELEASE_CLANGPDB/FV/SILICIUM_UEFI.fd"
+
+      - name: Pack out/citrus-boot.img (if citrus.dtb is present)
+        run: |
+          MU="$RUNNER_TEMP/Mu-Silicium"
+          UEFI_FD="$MU/Build/citrusPkg/RELEASE_CLANGPDB/FV/SILICIUM_UEFI.fd"
+          mkdir -p out citrus-assets
+          cp "$UEFI_FD" citrus-assets/SILICIUM_UEFI.fd
+          source common/devices/citrus.conf
+          if [ -f "$DTB" ]; then
+            L=prebuilt/loader.efi
+            mkdir -p out
+            xnuloader/build.sh citrus && L=xnuloader/loader.efi
+            python3 xnuloader/mkpayload.py -o out/usb-payload.bin loader.efi="$L" --usb > /dev/null
+            FD_BASE="$FD_BASE" FD_SIZE="$FD_SIZE" PAYLOAD_BASE="$PAYLOAD_BASE" \
+              UEFI_FD="$UEFI_FD" DTB="$DTB" UEFI_TARGET="$UEFI_TARGET" \
+              python3 mkxnuimg.py -p out/usb-payload.bin -o out/citrus-boot.img
+            ls -lh out/citrus-boot.img
+          else
+            echo "::warning::DTB ($DTB) tidak ditemukan, hanya meng-upload SILICIUM_UEFI.fd"
+          fi
+
+      - name: Upload SILICIUM_UEFI.fd and citrus-boot.img
+        uses: actions/upload-artifact@v4
+        with:
+          name: silicium-uefi-citrus
+          path: |
+            citrus-assets/SILICIUM_UEFI.fd
+            out/citrus-boot.img
+          if-no-files-found: warn

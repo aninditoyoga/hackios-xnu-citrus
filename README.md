@@ -7,8 +7,8 @@ on a compatibility layer make that possible.
 
 It runs in two places:
 
-- **POCO X5 Pro 5G (redwood, Snapdragon 778G)** — nothing is flashed: the UEFI is started with `fastboot boot`,
-  the whole system lives in RAM, and after a reboot the phone is back in Android;
+- **POCO M3 (citrus, Qualcomm SM6115 / Snapdragon 662)** — nothing is flashed: the UEFI is started with `fastboot boot`,
+  the whole system lives in RAM, and after a reboot the phone is back in Android (also supports **POCO X5 Pro 5G / redwood**);
 - **QEMU** (`virt`, aarch64) — the same thing on any Linux computer, no phone needed.
 
 This repository is half of the project:
@@ -38,10 +38,10 @@ Photographed on the phone, the Adreno GPU drawing (`gpu=1`). More in [Screenshot
 | Lock screen, swipe to unlock, home screen with all icons (two pages), stock iOS 16 wallpapers | Cellular, Bluetooth |
 | System gestures: swipe up (home, app switcher), edge swipe (back), Control Center | Charging under our kernel (the phone only discharges) |
 | Apps: Settings, Clock, Calendar, Photos, Notes, Safari and more; widgets (Weather, Calendar) on the phone | Metal for apps (in progress: 293 of 456 system shaders already run on the Adreno, see `docs/air.md` in hackios-xnu-userland) |
-| Phone touchscreen (Goodix GT9916), multitouch, wake on touch; real power and volume keys | App Store content and Apple ID sign-in (no Secure Enclave; FairPlay daemon exits) |
-| Up to 8 CPU cores (`cpus=8`), big core at 2.4 GHz, ~20 s to the lock screen | Video and Live Photo recording |
-| Adreno 642L GPU through Mesa/freedreno (`gpu=1`, OpenGL ES for CoreAnimation) | |
-| Wi-Fi (WCN6750, ath11k): join from Settings, Safari over Wi-Fi, 55–90 Mbit/s | |
+| Phone touchscreen (FocalTech FT8719/FT8720M on `citrus`, Goodix GT9916 on `redwood`), multitouch, wake on touch; real power and volume keys | App Store content and Apple ID sign-in (no Secure Enclave; FairPlay daemon exits) |
+| Up to 8 CPU cores (`cpus=8`; `bootcpu=1 cpus=3` for `citrus` silver cluster), ~20 s to the lock screen | Video and Live Photo recording |
+| Adreno GPU through Mesa/freedreno (Adreno 610 on `citrus`, Adreno 642L on `redwood`, `gpu=1`) | |
+| Wi-Fi: WCN3980 (`ath10k` port in progress in `wifi/lx/`, `WIFI_ATH10K=1` on `citrus`) / WCN6750 (`ath11k` on `redwood`) | |
 | Sound (speakers, main microphone), camera in Camera.app (front/rear, preview, focus, HEIC photos) | |
 | Data that iOS writes survives a reboot (`var_store=1 ufs_write=1`); iOS root volume on the phone's flash | |
 | Sileo + Procursus (dpkg, apt), tweaks, SSH | |
@@ -82,37 +82,37 @@ The lock screen appears after 2–3 minutes.
 - Right after SpringBoard appears the system is still registering apps: give it 30–40 s.
 - Debian/Ubuntu UEFI firmware: `QEMU_EFI=/usr/share/AAVMF/AAVMF_CODE.fd QEMU_VARS=/usr/share/AAVMF/AAVMF_VARS.fd`.
 
-## On the phone (POCO X5 Pro 5G)
+## On the phone (POCO M3 / citrus)
 
-You need a **POCO X5 Pro 5G (redwood)** with an unlocked bootloader, `adb` and `fastboot`, and the images from the
+You need a **POCO M3 (citrus)** with an unlocked bootloader, `adb` and `fastboot`, `citrus.dtb`, a **Mu-Silicium `citrusPkg`** UEFI (`SILICIUM_UEFI.fd`), and the images from the
 section above. Nothing is written to the phone's storage.
 
 **The phone's own firmware** is not in the repository and cannot be: it is the vendor's and is taken from the very
-phone it will run on, from its Android:
+phone it will run on, from its Android (or extracted from a POCO M3 firmware/fastboot package):
 
 ```sh
-adb pull /vendor/firmware/a660_{gmu.bin,sqe.fw,zap.mdt,zap.b00,zap.b01,zap.b02} fw-gpu/      # GPU (gpu=1)
-adb pull /vendor/firmware_mnt/image/wpss.{mdt,b02,b03,b04,b05,b06,b07} fw-wifi/              # Wi-Fi (wifi=1)
-adb pull /vendor/firmware_mnt/image/adsp.{mdt,b02,...,b36} fw-audio/                         # sound (adsp=1)
-adb pull /vendor/firmware/aw8697_haptic.bin fw-haptic/                                       # haptics
+adb pull /vendor/firmware/a610_zap.{mdt,b00,b01,b02,elf} fw-gpu/                           # GPU (Adreno 610)
+adb pull /vendor/firmware_mnt/image/wlanmdsp.mbn fw-wifi/                                  # Wi-Fi (WCN3980)
+adb pull /vendor/firmware_mnt/image/bdwlan.* fw-wifi/                                      # Wi-Fi board data
+adb pull /vendor/firmware_mnt/image/adsp.{mdt,b00,...,b32} fw-audio/                       # sound (ADSP)
 ```
 
 (Put the `fw-*` directories next to the workspace. Wi-Fi also needs `fw-wifi/mac` — the radio's address on one
 line — and `fw-wifi/network` — network name and password. `userland/build.sh` prints which firmware went in.)
 
 ```sh
-common/build.sh redwood GL=1          # images + out/redwood-boot.img
-common/run.sh redwood 900             # loader into RAM, system image into RAM, a 15-minute session
+common/build.sh citrus                    # images + out/citrus-boot.img
+XL_DEVICE=citrus common/run.sh citrus 900 # loader into RAM, system image into RAM, a 15-minute session
 ```
 
 or step by step with `xl`:
 
 ```sh
-./xl enter            # Android -> fastboot -> our loader in RAM (fastboot boot); it brings up its own USB link
-./xl ramdisk          # upload the system image into the phone's RAM (2.5 GB, ~80 s), once per loader session
-XL_SECS=900 XL_CMDLINE="touchscreen=1 cpufreq=1 bootcpu=7 cpus=8 gpu=1 wifi=1 adsp=1" ./xl run
-./xl screenshot shot.png
-./xl reboot           # back to Android
+XL_DEVICE=citrus ./xl enter               # Android -> fastboot -> our loader in RAM (fastboot boot); it brings up its own USB link
+XL_DEVICE=citrus ./xl ramdisk             # upload the system image into the phone's RAM, once per loader session
+XL_DEVICE=citrus XL_SECS=900 XL_CMDLINE="ufs=2 root_apfs=ufs_userdata bootcpu=1 cpus=1" ./xl run
+XL_DEVICE=citrus ./xl screenshot shot.png
+XL_DEVICE=citrus ./xl reboot              # back to Android
 ```
 
 `./xl` with no arguments lists every command (logs, screen and sound recording, camera frames, stop, state...).
@@ -143,7 +143,7 @@ common/new-device.sh <codename> path/to/device.dtb   # profile + loader platform
 ```
 
 Then follow [docs/PORTING.md](docs/PORTING.md): the UEFI port, the loader's platform description, the kernel's
-drivers, the firmware. Device profiles live in `common/devices/` (`redwood.conf`, `qemu-virt.conf`, `_template.conf`).
+drivers, the firmware. Device profiles live in `common/devices/` (`citrus.conf`, `redwood.conf`, `qemu-virt.conf`, `_template.conf`).
 
 ## How it works
 
@@ -157,8 +157,8 @@ fastboot boot ──► UEFI (Mu-Silicium) ──► xnuloader (EFI application)
               ├─ APFS (images in RAM, iOS volume on flash), ramfs (/private/var, /tmp)
               ├─ minicrypto instead of corecrypto, AMFI and Sandbox stand-ins (MAC policies)
               ├─ driver replacements: IOSurface, IOMobileFramebuffer, AppleKeyStore, network stack
-              ├─ input: /dev/redwood-touch ◄─ Goodix GT9916 (phone) / virtio-input (QEMU)
-              ├─ GPU: Adreno 642L, Wi-Fi: WCN6750 (ath11k via LinuxKPI), sound: ADSP / virtio-sound
+              ├─ input: /dev/redwood-touch ◄─ FocalTech FT8719/FT8720M + PM6125 keys (citrus) / Goodix GT9916 (redwood) / virtio-input (QEMU)
+              ├─ GPU: Adreno 610 (citrus) / Adreno 642L (redwood), Wi-Fi: WCN3980 (ath10k WIP) / WCN6750 (ath11k), sound: ADSP / virtio-sound
               ▼
    iOS 16.5 launchd → logd, notifyd, cfprefsd, runningboardd, backboardd, SpringBoard, apps
               ├─ our libraries are injected into backboardd, SpringBoard and mediaserverd
@@ -182,7 +182,7 @@ kernel (driver replacements) or by a library the kernel injects with `DYLD_INSER
 | `uefi/`, `mkxnuimg.py` | the UEFI port and packing the boot image for `fastboot boot` |
 | `wifi/lx/` | the layer on which Linux's Wi-Fi driver builds for our kernel |
 | `qemu/` | QEMU runs, touch input, screenshots, stack symbolication |
-| `tools/` | recording (`recording.py`, `sound.py`), UFS/flash tools, `mk-ath11k.sh`, `new-workspace.sh`, host tests |
+| `tools/` | recording (`recording.py`, `sound.py`), UFS/flash tools, `mk-ath10k.sh`, `mk-ath11k.sh`, `new-workspace.sh`, host tests |
 | `prebuilt/` | built kernel, loader and UEFI pieces (`NOTICES.md` for the third-party code in the kernel) |
 | `docs/` | screenshots, [checks.md](docs/checks.md), [PORTING.md](docs/PORTING.md) |
 

@@ -85,7 +85,7 @@ if [ ! -d gen ]; then
 fi
 
 # WCN3980 (SNOC) ath10k driver subset
-DRIVER="core mac hw htc htt htt_rx htt_tx ce txrx wmi wmi-tlv bmi qmi snoc p2p swap"
+DRIVER="core mac hw htc htt htt_rx htt_tx ce txrx wmi wmi-tlv bmi qmi qmi_wlfw_v01 snoc p2p swap"
 CC="clang -target arm64-apple-ios16.5"
 LD=$ROOT/xnu-deps/host/bin/ld64
 CFLAGS="-mkernel -mgeneral-regs-only -fno-builtin -fno-common -ffreestanding -fno-strict-aliasing

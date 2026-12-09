@@ -24,7 +24,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential git curl clang lld llvm python3 perl xz-utils
+            build-essential git curl clang lld llvm python3 perl xz-utils \
+            flex bison m4 autoconf automake libtinfo6 libncurses-dev
 
       - name: Ensure lld-link is available
         run: |
@@ -37,13 +38,13 @@ jobs:
       - name: Setup Theos + iPhoneOS16.5.sdk (optional kernel build)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_kernel }}
         run: |
-          git clone --recursive https://github.com/theos/theos.git "$HOME/theos"
-          mkdir -p "$HOME/theos/sdks"
+          git clone --depth 1 https://github.com/theos/theos.git "$HOME/theos"
+          mkdir -p "$HOME/theos/sdks" "$HOME/theos/toolchain"
           curl -fsSL https://github.com/theos/sdks/archive/refs/heads/master.tar.gz \
             | tar -xz -C "$HOME/theos/sdks" --strip-components=1 "sdks-master/iPhoneOS16.5.sdk"
-          mkdir -p "$HOME/theos/toolchain/linux/iphone"
-          curl -fsSL https://github.com/kabiroberai/swift-toolchain-linux/releases/download/v2.2.0/toolchain.tar.xz \
-            -o /tmp/theos-toolchain.tar.xz || true
+          curl -fsSL https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz \
+            | tar -xJf - -C "$HOME/theos/toolchain/"
+          ls -la "$HOME/theos/toolchain/linux/iphone/bin/ld"
 
       - name: Build xnuloader for citrus
         run: |
@@ -87,6 +88,7 @@ jobs:
           fi
 
       - name: Upload build artifacts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: hackios-citrus-build
@@ -94,6 +96,9 @@ jobs:
             xnuloader/loader.efi
             out/citrus-boot.img
             out/kernel-build.log
+            xnu-deps/mig-build.log
+            xnu-deps/tcsh-build.log
+            xnu-deps/exporthdrs.log
             xnu-deps/build/ath10k/out/ath10k.o
             xnu-deps/build/ath10k/out/stubs.txt
             xnu-src/xnu-8796.121.2/BUILD/obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837

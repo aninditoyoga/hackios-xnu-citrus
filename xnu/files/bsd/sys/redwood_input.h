@@ -44,6 +44,9 @@ void redwood_goodix_init(void);         /* boot-arg touchscreen=1: the phone's G
 void redwood_buttons_init(void);        /* boot-arg buttons=1: the phone's power and volume keys */
 void citrus_touch_init(void);           /* boot-arg citrus_touch=1: the POCO M3's FocalTech FT8719 (SPI2) */
 void citrus_buttons_init(void);         /* boot-arg citrus_buttons=1: the POCO M3's keys (PM6125 PON and GPIO5) */
+void citrus_modem_init(void);           /* boot-arg citrus_modem=N: SM6115 MPSS modem bring-up (1=survey, 2=PAS, 3=GLINK/QRTR) */
+void citrus_modem_stop(void);
+void citrus_modem_quiesce(void);
 void redwood_ufs_init(void);           /* ufs=2 to xnuloader: the phone's storage, read only, through the loader (ufs_shared_pa=) */
 void redwood_ufs_report(const char *when); /* where reading the storage has spent its time so far */
 bool redwood_ufs_dev(dev_t dev);           /* one of the storage's devices */

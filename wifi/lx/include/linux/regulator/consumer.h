@@ -24,3 +24,4 @@ static inline int regulator_bulk_disable(int num, struct regulator_bulk_data *co
 static inline void regulator_bulk_free(int num, struct regulator_bulk_data *consumers) { }
 
 #endif
+

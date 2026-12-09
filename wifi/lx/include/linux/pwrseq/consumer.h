@@ -19,3 +19,4 @@ static inline int pwrseq_power_on(struct pwrseq_desc *desc) { return (0); }
 static inline int pwrseq_power_off(struct pwrseq_desc *desc) { return (0); }
 
 #endif
+

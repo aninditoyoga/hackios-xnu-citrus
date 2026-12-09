@@ -13,3 +13,4 @@ qcom_smem_get(unsigned host, unsigned item, size_t *size)
 }
 
 #endif
+

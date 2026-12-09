@@ -23,3 +23,4 @@ of_dma_configure(struct device *dev, struct device_node *np, bool force_dma)
 }
 
 #endif
+

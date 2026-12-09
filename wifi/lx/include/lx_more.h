@@ -8,13 +8,29 @@
 #include <linux/types.h>
 #include <linux/interrupt.h>
 #include <linux/dma-mapping.h>
+#include <linux/delay.h>
+#include <linux/spinlock.h>
 #include <linux/module.h>
 #include <linux/ieee80211.h>
 #include <net/cfg80211.h>
 
+#ifndef cleanup_spinlock_bh_t
+DEFINE_LOCK_GUARD_1(spinlock_bh,
+    spinlock_t,
+    spin_lock_bh(_T->lock),
+    spin_unlock_bh(_T->lock))
+#endif
+
+static inline int
+netif_threaded_enable(void *dev)
+{
+	return (0);
+}
+
 /* --- interrupts: how the line is triggered is the kernel's knowledge, not the driver's */
 #define IRQF_TRIGGER_RISING	0x0001
 #define IRQ_NOAUTOEN		(1 << 12)	/* request_irq() leaves the interrupt disabled */
+#define IRQF_NO_AUTOEN		IRQ_NOAUTOEN
 #define IRQ_DISABLE_UNLAZY	(1 << 19)	/* disable_irq() masks at once: it always does here */
 int enable_irq_wake(unsigned int irq);
 int disable_irq_wake(unsigned int irq);

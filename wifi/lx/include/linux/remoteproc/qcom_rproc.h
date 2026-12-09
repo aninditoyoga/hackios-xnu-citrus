@@ -28,3 +28,4 @@ qcom_unregister_ssr_notifier(void *notify, struct notifier_block *nb)
 }
 
 #endif
+

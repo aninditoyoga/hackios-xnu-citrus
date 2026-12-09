@@ -17,3 +17,4 @@ of_iomap(struct device_node *np, int index)
 }
 
 #endif
+

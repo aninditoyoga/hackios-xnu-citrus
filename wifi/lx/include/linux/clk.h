@@ -29,3 +29,4 @@ static inline int clk_bulk_prepare_enable(int num_clks, const struct clk_bulk_da
 static inline void clk_bulk_disable_unprepare(int num_clks, const struct clk_bulk_data *clks) { }
 
 #endif
+

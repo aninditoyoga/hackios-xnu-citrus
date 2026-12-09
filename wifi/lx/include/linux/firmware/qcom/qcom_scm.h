@@ -27,3 +27,4 @@ qcom_scm_assign_mem(phys_addr_t mem_addr, size_t mem_sz, u64 *srcvm,
 }
 
 #endif
+

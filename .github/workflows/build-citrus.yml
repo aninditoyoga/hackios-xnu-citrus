@@ -24,8 +24,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential git curl clang lld llvm python3 perl xz-utils \
-            flex bison m4 autoconf automake libtinfo6 libncurses-dev
+            build-essential git curl clang lld llvm python3 python-is-python3 perl xz-utils \
+            flex bison m4 autoconf automake libtinfo6 libncurses-dev zlib1g-dev
 
       - name: Ensure lld-link is available
         run: |
@@ -55,14 +55,15 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_kernel }}
         run: |
           [ -d xnu-src ] || xnu/apply.sh
-          [ -x xnu-deps/host/bin/ld64 ] || xnu-deps/setup.sh
+          [ -x xnu-deps/host/bin/ld64 ] || xnu-deps/setup.sh --stage1
           tools/mk-ath10k.sh
 
       - name: Build XNU kernel (if Theos SDK is present)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_kernel }}
         run: |
           if [ -d "$HOME/theos/sdks/iPhoneOS16.5.sdk" ]; then
-            SKIP="loader images boot" common/build.sh citrus
+            xnu-deps/setup.sh --stage2 || { echo "=== exporthdrs.log ==="; tail -n 120 xnu-deps/exporthdrs.log; exit 1; }
+            SKIP="loader images boot" common/build.sh citrus || { echo "=== kernel-build.log ==="; tail -n 120 out/kernel-build.log; exit 1; }
           else
             echo "Theos iPhoneOS16.5.sdk not found, using prebuilt/mach.development.bcm2837"
           fi

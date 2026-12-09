@@ -119,8 +119,7 @@ XL_DEVICE=citrus ./xl reboot              # back to Android
 
 ## Prebuilt boot image
 
-Every release has `hackios-redwood-boot.img` attached: the redwood UEFI with our loader inside, ready for
-`fastboot boot`. It contains no Apple files; the system image is still made on your machine (above).
+For **POCO M3 (`citrus`)**, run the **Build Mu-Silicium UEFI (`citrusPkg`)** GitHub Actions workflow (`.github/workflows/build-uefi-citrus.yml`) and download the `silicium-uefi-citrus` artifact to get `out/citrus-boot.img` (the `citrusPkg` UEFI with our loader inside, ready for `fastboot boot`). Upstream releases also attach `hackios-redwood-boot.img` for `redwood`. Neither contains any Apple files; the system image is still made on your machine (above).
 
 ## Building from source
 

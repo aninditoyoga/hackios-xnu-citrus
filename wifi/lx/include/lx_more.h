@@ -6,6 +6,8 @@
 #define _LX_MORE_H_
 
 #include <linux/types.h>
+#include <linux/err.h>
+#include <linux/ioport.h>
 #include <linux/interrupt.h>
 #include <linux/dma-mapping.h>
 #include <linux/delay.h>
@@ -25,6 +27,18 @@ static inline int
 netif_threaded_enable(void *dev)
 {
 	return (0);
+}
+
+#ifndef MEMREMAP_WB
+#define MEMREMAP_WB	(1UL << 0)
+#define MEMREMAP_WT	(1UL << 1)
+#define MEMREMAP_WC	(1UL << 2)
+#endif
+
+static inline void *
+devm_memremap(struct device *dev, resource_size_t offset, size_t size, unsigned long flags)
+{
+	return (ERR_PTR(-ENODEV));
 }
 
 /* --- interrupts: how the line is triggered is the kernel's knowledge, not the driver's */

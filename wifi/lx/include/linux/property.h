@@ -24,4 +24,11 @@ device_property_present(const struct device *dev, const char *propname)
 	return (false);
 }
 
+static inline const void *
+device_get_match_data(const struct device *dev)
+{
+	return (NULL);
+}
+
 #endif
+

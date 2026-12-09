@@ -1,11 +1,16 @@
 --- a/sys/compat/linuxkpi/common/include/linux/socket.h
 +++ b/sys/compat/linuxkpi/common/include/linux/socket.h
-@@ -34,7 +34,7 @@
+@@ -34,10 +34,12 @@
  #define	AF_QIPCRTR			42
  
++#ifndef LX_REDWOOD_QMI_H
  static inline int
 -kernel_connect(int sd, struct sockaddr *sa, size_t salen, int flags)
 +kernel_connect(int sd, void *sa, size_t salen, int flags)	/* (Linux 7.0 passes a struct sockaddr_unsized *) */
  {
  
  	/* kern_connectat()? It is used for sockaddr_qrtr by ath1xk/qmi. */
+ 	pr_debug("%s: TODO\n", __func__);
+ 	return (-EINVAL);
+ }
++#endif

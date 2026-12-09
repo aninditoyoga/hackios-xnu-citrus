@@ -70,6 +70,12 @@ of_property_read_u8_array(const struct device_node *np, const char *name, u8 *ou
 	return (-EINVAL);
 }
 
+static inline int
+of_property_read_string_index(const struct device_node *np, const char *name, int index, const char **out)
+{
+	return (-EINVAL);
+}
+
 static inline bool
 of_property_present(const struct device_node *np, const char *name)
 {

@@ -17,15 +17,16 @@ ATH=drivers/net/wireless/ath
 mkdir -p "$B"
 cd "$B"
 
-if [ "$(cat src/.release 2>/dev/null)" != "$VERSION $SHA256" ]; then
+if [ "$(cat src/.release 2>/dev/null)" != "$VERSION $SHA256 hdr2" ]; then
 	[ -f linux-$VERSION.tar.xz ] || curl -sL --fail -o linux-$VERSION.tar.xz \
 		https://cdn.kernel.org/pub/linux/kernel/v${VERSION%%.*}.x/linux-$VERSION.tar.xz
 	echo "$SHA256  linux-$VERSION.tar.xz" | sha256sum -c --quiet
 	rm -rf src unpacked
 	mkdir unpacked
 	tar xJf linux-$VERSION.tar.xz -C unpacked --strip-components=1 linux-$VERSION/$ATH/ath10k \
-		linux-$VERSION/$ATH/spectral_common.h
-	for f in unpacked/$ATH/ath10k/*.[ch] unpacked/$ATH/spectral_common.h; do
+		linux-$VERSION/$ATH/ath.h linux-$VERSION/$ATH/regd.h \
+		linux-$VERSION/$ATH/dfs_pattern_detector.h linux-$VERSION/$ATH/spectral_common.h
+	for f in unpacked/$ATH/ath10k/*.[ch] unpacked/$ATH/*.h; do
 		case "$(head -10 "$f")" in
 		*"SPDX-License-Identifier: BSD-3-Clause-Clear"*) ;;
 		*"SPDX-License-Identifier: ISC"*) ;;
@@ -36,9 +37,9 @@ if [ "$(cat src/.release 2>/dev/null)" != "$VERSION $SHA256" ]; then
 	done
 	mkdir src
 	mv unpacked/$ATH/ath10k src/ath10k
-	mv unpacked/$ATH/spectral_common.h src/
+	mv unpacked/$ATH/ath.h unpacked/$ATH/regd.h unpacked/$ATH/dfs_pattern_detector.h unpacked/$ATH/spectral_common.h src/
 	rm -rf unpacked
-	echo "$VERSION $SHA256" > src/.release
+	echo "$VERSION $SHA256 hdr2" > src/.release
 fi
 [ "$1" = fetch ] && { echo "mk-ath10k.sh: ath10k of Linux $VERSION: $B/src/ath10k"; exit 0; }
 W=$ROOT/wifi/lx
@@ -134,7 +135,7 @@ for s in $(cat out/undefined.txt); do
 	case " $(echo $KERNEL) " in *" $s "*) continue ;; esac
 	case $s in
 	lx_os_*|qmi_*|redwood_qmi_*|section\$*) continue ;;
-	ath10k_*|__ath10k_*) ;;
+	ath10k_*|__ath10k_*|ath_*|dfs_pattern_detector_*) ;;
 	*) echo "mk-ath10k.sh: nothing defines $s" >&2; missing=1; continue ;;
 	esac
 	echo "$s" >> out/stubs.txt

@@ -26,8 +26,10 @@ if [ "$(cat src/.release 2>/dev/null)" != "$VERSION $SHA256" ]; then
 	tar xJf linux-$VERSION.tar.xz -C unpacked --strip-components=1 linux-$VERSION/$ATH/ath10k \
 		linux-$VERSION/$ATH/spectral_common.h
 	for f in unpacked/$ATH/ath10k/*.[ch] unpacked/$ATH/spectral_common.h; do
-		case "$(head -6 "$f")" in
+		case "$(head -10 "$f")" in
 		*"SPDX-License-Identifier: BSD-3-Clause-Clear"*) ;;
+		*"SPDX-License-Identifier: ISC"*) ;;
+		*"SPDX-License-Identifier: Dual BSD/GPL"*) ;;
 		*"Permission to use, copy, modify, and/or distribute this software"*) ;;
 		*) echo "mk-ath10k.sh: $f does not carry the licence expected" >&2; exit 1 ;;
 		esac

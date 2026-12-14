@@ -31,6 +31,16 @@ This repository is half of the project:
 
 Photographed on the phone, the Adreno GPU drawing (`gpu=1`). More in [Screenshots](#screenshots).
 
+## iOS 27 (`xnu-12377.121.6`) — `ios27` branch
+
+Branch `ios27` ports Scion's **iOS 27 (`xnu-12377.121.6`, Darwin Kernel Version 25.5.0)** kernel line to **POCO M3 (`citrus`, Qualcomm SM6115)**:
+
+- **Kernel (`DEVELOPMENT_ARM64_CITRUS`)**: built on Linux/WSL (`clang` + `xnu-deps`) via `xnu/line.sh apply ios27`. Uses **4 KB hardware page tables** (`ARM_PGSHIFT=12`, `!__ARM_16K_PG__`) for ARMv8.0 Cortex-A53/A73 (`TGran16=0`, `__ARM_PAN_AVAILABLE__=0`), GICv3, PSCI SMP (`SweetCPU` + `psci_smp.c`), `SweetPlatformExpert` (`device-tree` fallback + `xiaomi,citrus`), and `SWEET HFS`.
+- **QEMU verification (`-cpu cortex-a53` & `-cpu cortex-a76`)**:
+  - SMP 4-core verified (`SWEET CPU: 4/4 CPUs initialized, SGI1 verified`, `VAYU SMP TEST: 4/4 CPUs PASS` with `cpus=4 vayu27=1 vayu_smp=1 vayu_smp_test=1`).
+  - Minimal HFS+ rootfs (`citrus-rootfs-ios27.hfs`, `rd=md0`) boots to PID 1 (`/sbin/launchd` bring-up `init` + `/bin/hello` + `/bin/child`, passing `fork`, `exec`, `pipe`, 300 KB file `mmap`, and `devfs`).
+- **Full iOS 27 userland (`root-full.img`)**: `mach.development.citrus` and the minimal HFS+ rootfs build in Linux/WSL; building the full iOS 27 rootfs from Apple's `iPhone12,1` IPSW (`24B156` / `24A446`) via Scion's `tools/ios27/s9/` scripts requires macOS (`/usr/bin/aea` from macOS 14+, `hdiutil`, `newfs_hfs`, and Xcode — e.g. Xcode 16.4 on Sequoia 15.3+, or Xcode 16.2 on Sonoma 14.5+).
+
 ## What works
 
 | Works | Does not work (yet) |

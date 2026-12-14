@@ -25,7 +25,8 @@
  *  - GICR stride 0x20000 (RD_base + SGI_base per CPU).
  *  - CNTVCT 32-bit wrap: Qualcomm's virtual CNTVCT on SM6115 wraps at 32 bits (needs
  *    ml_extend_cntvct()-style high-bit accumulation in timebase).
- *  - Page size: 16K (__ARM_16K_PG__), matching iOS 27 dyld shared cache and CodeDirectories.
+ *  - Page size: 4K hardware page tables (ARM_PGSHIFT 12, !__ARM_16K_PG__), because ARMv8.0
+ *    Cortex-A53 / Cortex-A73 lack TGran16 in ID_AA64MMFR0_EL1 (same as A5XELTE/HEROLTE).
  */
 
 #ifndef _PEXPERT_ARM64_CITRUS_H
@@ -53,7 +54,6 @@
 #define __ARM_ENABLE_SWAP__       1
 #define __ARM_V8_CRYPTO_EXTENSIONS__ 1
 #define __ARM_PAN_AVAILABLE__     0       /* SM6115 (Cortex-A73/A53) is ARMv8.0 without PAN */
-#define __ARM_16K_PG__            1
 
 #define HAS_GIC_V3                1
 

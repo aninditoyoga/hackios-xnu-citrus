@@ -6550,24 +6550,28 @@ index 35091fa12d14..abeb1b19a8f1 100644
 +	return gSweetTouchEvents;
 +}
 diff --git a/iokit/KernelConfigTables.cpp b/iokit/KernelConfigTables.cpp
-index 699127d46deb..c39a4c77ce04 100644
+index 699127d46deb..b016ee6fdcb1 100644
 --- a/iokit/KernelConfigTables.cpp
 +++ b/iokit/KernelConfigTables.cpp
-@@ -40,6 +40,8 @@ const char * gIOKernelConfigTables =
+@@ -40,6 +40,10 @@ const char * gIOKernelConfigTables =
      "     'IOProviderClass' = IOPlatformExpertDevice;"
  #if defined(ARM64_BOARD_CONFIG_A5XELTE)
      "     'IONameMatch'     = 'samsung,a5xelte';"
 +#elif defined(ARM64_BOARD_CONFIG_VAYU)
 +    "     'IONameMatch'     = ('xiaomi,vayu', 'xiaomi,sweet');"      /* VAYU: xnuloader 2.7 still adds "xiaomi,sweet" */
++#elif defined(ARM64_BOARD_CONFIG_CITRUS)
++    "     'IONameMatch'     = ('xiaomi,citrus', 'xiaomi,sweet', 'google,lga', 'device-tree');" /* CITRUS + QEMU placeholder fallback */
  #else
      "     'IONameMatch'     = ('xiaomi,sweet', 'google,lga');"       /* FRANKEL: the Pixel 10's loader adds "google,lga" (adt_layer=s9) */
  #endif
-@@ -50,6 +52,8 @@ const char * gIOKernelConfigTables =
+@@ -50,6 +54,10 @@ const char * gIOKernelConfigTables =
      "     'IOProviderClass' = IOPlatformDevice;"
  #if defined(ARM64_BOARD_CONFIG_A5XELTE)
      "     'IONameMatch'     = 'arm,cortex-a53';"
 +#elif defined(ARM64_BOARD_CONFIG_VAYU)
 +    "     'IONameMatch'     = ('qcom,kryo485', 'arm,cortex-a76', 'qcom,kryo470');"   /* VAYU: the phone, QEMU's cortex-a76, loader 2.7's fallback */
++#elif defined(ARM64_BOARD_CONFIG_CITRUS)
++    "     'IONameMatch'     = ('qcom,kryo260', 'arm,cortex-a53', 'arm,cortex-a73', 'arm,cortex-a76', 'qcom,kryo470', 'arm,armv9', 'arm,armv8');"
  #else
      "     'IONameMatch'     = ('qcom,kryo470', 'arm,armv9');"        /* FRANKEL: the Tensor G5's A520, A725, X4 */
  #endif

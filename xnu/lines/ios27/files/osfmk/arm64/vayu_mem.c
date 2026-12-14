@@ -52,7 +52,7 @@
 #if defined(ARM_LARGE_MEMORY)
 #error "VAYU: ARM_LARGE_MEMORY changes the kernel's VA layout and link address (A-K3: keep it off)"
 #endif
-#if !defined(__ARM_16K_PG__) || !__ARM_16K_PG__
+#if !defined(ARM64_BOARD_CONFIG_CITRUS) && (!defined(__ARM_16K_PG__) || !__ARM_16K_PG__)
 #error "VAYU: 16K pages (VAYU.h)"
 #endif
 #if XNU_MONITOR

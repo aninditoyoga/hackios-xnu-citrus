@@ -3765,7 +3765,7 @@ index 1b64e49811f4..bb0d1614ecde 100644
 +#endif /* ARM64_BOARD_CONFIG_VAYU */
  #endif /* ARM64_BOARD_CONFIG_SWEET || ARM64_BOARD_CONFIG_HEROLTE */
 diff --git a/iokit/Kernel/arm/SweetCPU.cpp b/iokit/Kernel/arm/SweetCPU.cpp
-index 7a10982a32c8..425d84009ea8 100644
+index 7a10982a32c8..bfcb6fe4a144 100644
 --- a/iokit/Kernel/arm/SweetCPU.cpp
 +++ b/iokit/Kernel/arm/SweetCPU.cpp
 @@ -2,6 +2,11 @@
@@ -3784,7 +3784,7 @@ index 7a10982a32c8..425d84009ea8 100644
  /* Free page in the first DRAM bank, below the loader log page 0x8ffff000. */
  #define HEROLTE_SMP_TRAMPOLINE_PA 0x8fffe000u
  #endif
-+#if defined(VAYU)
++#if defined(VAYU) || defined(CITRUS)
 +/* osfmk/arm64/gic_v3_irq.c and psci_smp.c (their headers are osfmk's, not exported to IOKit: keep these the same) */
 +extern "C" bool vayu_gic_send_sgi(uint32_t phys_id, uint32_t sgi);
 +extern "C" int32_t vayu_psci_cpu_on(unsigned int logical, uint64_t target, uint64_t entry, uint64_t context);
@@ -3818,7 +3818,7 @@ index 7a10982a32c8..425d84009ea8 100644
  static SweetCPU *sweet_cpus[MAX_CPUS];
  static uint32_t sweet_cpus_registered;
  
-+#if !defined(VAYU)  /* vayu: osfmk/arm64/psci_smp.c, the device tree's conduit */
++#if !defined(VAYU) && !defined(CITRUS)  /* vayu/citrus: osfmk/arm64/psci_smp.c, the device tree's conduit */
  /* SMCCC 1.0: x0 is the signed PSCI result; do not assume x1-x17 survive. */
  static int32_t
  sweet_psci_cpu_on(uint64_t target, uint64_t entry, uint64_t context)
@@ -3874,7 +3874,7 @@ index 7a10982a32c8..425d84009ea8 100644
  	PE_parse_boot_argn("cpus", &requested, sizeof(requested));
  	IOLog(CPU_PORT_NAME " CPU: requested=%u selected=%u (limit=%u)\n",
  	    requested, topology->num_cpus, SWEET_SMP_MAX_CPUS);
-+#if defined(VAYU)
++#if defined(VAYU) || defined(CITRUS)
 +	vayu_smp_report();
 +#endif
  
@@ -3894,7 +3894,7 @@ index 7a10982a32c8..425d84009ea8 100644
  		panic(CPU_PORT_NAME " CPU: expected boot MPIDR 0x%x and logical CPU 0",
  		    A5XELTE_BOOT_MPIDR);
 +	}
-+#elif defined(VAYU)
++#elif defined(VAYU) || defined(CITRUS)
 +	/*
 +	 * vayu: the boot CPU is whichever core the loader gave the kernel (bootcpu=N: core 7, MPIDR 0x700, while the loader
 +	 * stays on core 0; QEMU: core 0), the one /cpus marks state=running, first in the ADT but not necessarily logical
@@ -3940,7 +3940,7 @@ index 7a10982a32c8..425d84009ea8 100644
  		nanoseconds_to_deadline(5 * NSEC_PER_SEC, &deadline);
  		while (__atomic_load_n(&cpu->initialized, __ATOMIC_ACQUIRE) == 0 ||
  		    !sweet_cpu_signal_is_enabled(i)) {
-+#if defined(VAYU)
++#if defined(VAYU) || defined(CITRUS)
 +			/*
 +			 * A-K2b: how far it has come (each checkpoint said as it is seen, so the loader's log has it even if
 +			 * this CPU is never heard of again). One with no checkpoint at all in vayu_smp_arrive_ms never ran
@@ -3962,7 +3962,7 @@ index 7a10982a32c8..425d84009ea8 100644
  			if (mach_absolute_time() > deadline) {
  				IOLog(CPU_PORT_NAME " CPU: cpu=%u mpidr=0x%x NOT alive after 5s\n",
  				    i, topology->cpus[i].phys_id);
-+#if defined(VAYU)
++#if defined(VAYU) || defined(CITRUS)
 +				panic(CPU_PORT_NAME " CPU: cpu=%u startup timeout, last checkpoint %s", i,
 +				    vayu_smp_checkpoint_name(i));
 +#endif
@@ -3982,7 +3982,7 @@ index 7a10982a32c8..425d84009ea8 100644
  	ml_set_max_cpus(topology->max_cpu_id + 1);
  	IOLog(CPU_PORT_NAME " CPU: %u/%u CPUs initialized, SGI1 verified\n",
  	    topology->num_cpus, topology->num_cpus);
-+#if defined(VAYU)
++#if defined(VAYU) || defined(CITRUS)
 +	vayu_smp_selftest();            /* vayu_smp_test=1 */
 +#endif
  #if defined(STARLTE) || defined(FRANKEL)
@@ -3992,7 +3992,7 @@ index 7a10982a32c8..425d84009ea8 100644
  SweetCPU::initCPU(bool boot)
  {
  	if (!boot) {
-+#if defined(VAYU)
++#if defined(VAYU) || defined(CITRUS)
 +		/*
 +		 * vayu has no resume: the CPU comes up the way a boot does, and the line says this was a resume. Nothing of
 +		 * a sleep is restored, because on vayu a sleep has nothing to save.
@@ -4007,7 +4007,7 @@ index 7a10982a32c8..425d84009ea8 100644
  	assert(cpu_number() == (int)getCPUNumber());
  
  	ml_broadcast_cpu_event(CPU_BOOTED, getCPUNumber());
-+#if defined(VAYU)
++#if defined(VAYU) || defined(CITRUS)
 +	/* in the kernel: the way back to the loader counts it as running from here; SGI 2 on */
 +	vayu_smp_cpu_running(getCPUNumber());
 +#endif
@@ -4018,7 +4018,7 @@ index 7a10982a32c8..425d84009ea8 100644
  	}
  	/* Use the TARGET affinity, including Aff1, never the sender's MPIDR. */
  	uint64_t mpidr = topology->cpus[logical].phys_id;
-+#if defined(VAYU)
++#if defined(VAYU) || defined(CITRUS)
 +	/* the same encoding, host-tested (osfmk/arm64/gic_v3_irq.c, tools/vayu/test) */
 +	if (!vayu_gic_send_sgi((uint32_t)mpidr, SWEET_IPI_SGI)) {
 +		panic(CPU_PORT_NAME " CPU: SGI target requires unsupported range selector");
@@ -4039,7 +4039,7 @@ index 7a10982a32c8..425d84009ea8 100644
  	/* cpu_start() passes NULL,NULL: x20/x21 are set by LowResetVectorBase. */
  #if defined(A5XELTE)
  	if (start_paddr != 0 || arg_paddr != 0 || cpu->phys_id == A5XELTE_BOOT_MPIDR ||
-+#elif defined(VAYU)
++#elif defined(VAYU) || defined(CITRUS)
 +	/* never CPU_ON the boot CPU, whatever its MPIDR (core 7 on the phone, core 0 in QEMU) */
 +	if (start_paddr != 0 || arg_paddr != 0 || cpu == ml_get_topology_info()->boot_cpu ||
  #else
@@ -4049,7 +4049,7 @@ index 7a10982a32c8..425d84009ea8 100644
  		starlte_m3_pmu_defaults();
  	}
  	int32_t rc = sweet_psci_cpu_on(target, entry, getCPUNumber());
-+#elif defined(VAYU)
++#elif defined(VAYU) || defined(CITRUS)
 +	/* the device tree's conduit; refused without vayu27=1 vayu_smp=1 (osfmk/arm64/psci_smp.c) */
 +	int32_t rc = vayu_psci_cpu_on(getCPUNumber(), cpu->phys_id, entry, getCPUNumber());
  #else
@@ -4059,7 +4059,7 @@ index 7a10982a32c8..425d84009ea8 100644
  void
  SweetCPU::quiesceCPU(void)
  {
-+#if defined(VAYU)
++#if defined(VAYU) || defined(CITRUS)
 +	/*
 +	 * vayu_sleep_safe=1: a CPU that got this far is at splsched on its shutdown stack, and osfmk/kern/machine.c
 +	 * processor_offline_intstack() panics ("zombie processor") if it comes back; vayu has nothing to switch it off
@@ -4081,7 +4081,7 @@ index 7a10982a32c8..425d84009ea8 100644
  void
  SweetCPU::haltCPU(void)
  {
-+#if defined(VAYU)
++#if defined(VAYU) || defined(CITRUS)
 +	/*
 +	 * vayu_sleep_safe=1: IOCPUSleepKernel() (iokit/Kernel/IOCPU.cpp:306, :325) calls this for every CPU that runs,
 +	 * then hands it to processor_sleep(). Suspend nothing and leave the CPU running: the sleep itself is refused in
@@ -7872,7 +7872,7 @@ index 4538d50a3157..e0690bb19f50 100644
  	thread->machine.rop_pid = task->rop_pid;
  	thread->machine.jop_pid = task->jop_pid;
 diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
-index a4ef42706171..ee8ebda87c01 100644
+index a4ef42706171..2f40800ba884 100644
 --- a/osfmk/arm64/sleh.c
 +++ b/osfmk/arm64/sleh.c
 @@ -48,6 +48,11 @@
@@ -8080,7 +8080,7 @@ index a4ef42706171..ee8ebda87c01 100644
  	iar = a5xelte_irq_ack();
  	#define A5_IRQ_EOI(value) a5xelte_irq_eoi((uint32_t)(value))
  	const uint32_t timer_intid = A5XELTE_VTIMER_INTID;
-+#elif defined(VAYU)
++#elif defined(VAYU) || defined(CITRUS)
 +	/*
 +	 * vayu: this CPU's acknowledged IAR is published (osfmk/arm64/gic_v3_irq.c) until its EOI, so a way out from
 +	 * inside a handler (a panic, the stop SGI) ends it on this CPU instead of leaving its priority active.
@@ -8095,13 +8095,13 @@ index a4ef42706171..ee8ebda87c01 100644
  	if (intid >= 1020 && intid <= 1023) {
  		return; /* spurious */
  	}
-+#if defined(VAYU)
++#if defined(VAYU) || defined(CITRUS)
 +	vayu_gic_iar_taken(cdp->cpu_number, iar);
 +#endif
  	if (intid == timer_intid) {
  		sleh_interrupt_handler_prologue(state, DBG_INTR_TYPE_TIMER);
  		cdp->cpu_decrementer = -1; /* Large */
-+#if defined(VAYU)
++#if defined(VAYU) || defined(CITRUS)
 +		vayu_timer_ticks[cdp->cpu_number]++;    /* this CPU's own (the vayu_smp_test=1 check) */
 +#endif
  		ml_interrupt_masked_debug_start(rtclock_intr, DBG_INTR_TYPE_TIMER);
@@ -8111,7 +8111,7 @@ index a4ef42706171..ee8ebda87c01 100644
  		/* Ack before handling so an IPI raised meanwhile is not lost */
  		A5_IRQ_EOI(iar);
  		__builtin_arm_isb(ISB_SY);
-+#if defined(VAYU)
++#if defined(VAYU) || defined(CITRUS)
 +		if (intid == VAYU_SGI_STOP) {
 +			/* ended above: the stop handler does not come back */
 +			vayu_gic_sgi_stop();
@@ -8127,7 +8127,7 @@ index a4ef42706171..ee8ebda87c01 100644
  			/* handled */
  		} else
 +#endif
-+#if defined(VAYU)
++#if defined(VAYU) || defined(CITRUS)
 +		/* a vayu driver's (gic_v3_spi_attach), or with vayu_spi=1 masked and counted when nobody's */
 +		if (intid >= 32 && vayu_gic_spi_handle(intid)) {
 +			/* handled */

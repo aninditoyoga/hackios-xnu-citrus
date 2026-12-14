@@ -137,4 +137,6 @@ kern_return_t __iig_stub_42(void) __asm__("__ZN9IOService8DispatchE5IORPC");
 kern_return_t __iig_stub_42(void) { return kIOReturnUnsupported; }
 kern_return_t __iig_stub_43(void) __asm__("__ZN9IOService9MetaClass8DispatchE5IORPC");
 kern_return_t __iig_stub_43(void) { return kIOReturnUnsupported; }
+kern_return_t __iig_stub_44(void) __asm__("__ZN9IOService9_DispatchEPS_5IORPC");
+kern_return_t __iig_stub_44(void) { return kIOReturnUnsupported; }
 }

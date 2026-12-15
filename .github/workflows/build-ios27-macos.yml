@@ -112,7 +112,10 @@ jobs:
         run: |
           DEV_DIR=$(ls -d /Applications/Xcode_16.4.app/Contents/Developer /Applications/Xcode_16*.app/Contents/Developer /Applications/Xcode.app/Contents/Developer 2>/dev/null | head -n 1 || xcode-select -p)
           export DEVELOPER_DIR="$DEV_DIR"
-          sudo -E IOS27_BUILD="${{ inputs.ios27_build }}" bash tools/ios27/s9/build-root.sh inputs
+          sudo -E \
+            ENABLE_WIFI=0 ENABLE_AUDIO_BT=0 ENABLE_SENSORS=0 ENABLE_MODEM=0 ENABLE_CAMERA=0 \
+            IOS27_BUILD="${{ inputs.ios27_build }}" \
+            bash tools/ios27/s9/build-root.sh inputs
           rm -f inputs/os.dmg inputs/systemos.dmg inputs/appos.dmg
           zstd -T0 -3 --rm tools/ios27/fullroot/out/root-full.img -o "$GITHUB_WORKSPACE/root-full-${{ inputs.ios27_build }}.img.zst"
           cp tools/ios27/fullroot/out/root-full.img.inject "$GITHUB_WORKSPACE/root-full-${{ inputs.ios27_build }}.img.inject"

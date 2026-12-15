@@ -57,9 +57,9 @@ jobs:
             df -h
           fi
 
-      - name: Install tools (ipsw, rclone, zstd)
+      - name: Install tools (ipsw, rclone, zstd, overlay deps)
         run: |
-          brew install blacktop/tap/ipsw rclone zstd
+          brew install blacktop/tap/ipsw rclone zstd meson ninja cmake bison flex
           pip3 install --break-system-packages numpy || true
 
       - name: Checkout hackios-xnu-citrus and Scion-Project/scion-kernel
@@ -86,11 +86,14 @@ jobs:
       - name: Prepare inputs & build overlay / small-libs
         working-directory: scion
         run: |
+          DEV_DIR=$(ls -d /Applications/Xcode_16.4.app/Contents/Developer /Applications/Xcode_16*.app/Contents/Developer /Applications/Xcode.app/Contents/Developer 2>/dev/null | head -n 1 || xcode-select -p)
+          export DEVELOPER_DIR="$DEV_DIR"
+          echo "Using DEVELOPER_DIR=$DEVELOPER_DIR"
           mkdir -p mnt_sys overlay_out
           hdiutil attach -readonly -nobrowse -imagekey diskimage-class=CRawDiskImage -mountpoint mnt_sys inputs/systemos.dmg
           trap 'hdiutil detach mnt_sys || true' EXIT
-          bash tools/ios27/s9/build-small-libs.sh overlay_out || true
-          bash tools/ios27/s9/build-overlay.sh inputs overlay_out || true
+          bash tools/ios27/s9/build-small-libs.sh overlay_out
+          METAL=0 PATH="/usr/local/opt/bison/bin:/usr/local/opt/flex/bin:$PATH" bash tools/ios27/s9/build-overlay.sh inputs overlay_out || true
           IOS27_BUILD="${{ inputs.ios27_build }}" bash tools/ios27/s9/prepare-root-inputs.sh mnt_sys/System/Library/Caches/com.apple.dyld overlay_out
           hdiutil detach mnt_sys || true
           tar --zstd -cf "$GITHUB_WORKSPACE/ios27-overlay-${{ inputs.ios27_build }}.tar.zst" overlay_out tools/ios27/fullroot/private inputs/n104ap.adt
@@ -99,7 +102,8 @@ jobs:
         if: inputs.mode == 'full-root'
         working-directory: scion
         run: |
-          export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+          DEV_DIR=$(ls -d /Applications/Xcode_16.4.app/Contents/Developer /Applications/Xcode_16*.app/Contents/Developer /Applications/Xcode.app/Contents/Developer 2>/dev/null | head -n 1 || xcode-select -p)
+          export DEVELOPER_DIR="$DEV_DIR"
           sudo -E IOS27_BUILD="${{ inputs.ios27_build }}" bash tools/ios27/s9/build-root.sh inputs
           rm -f inputs/os.dmg inputs/systemos.dmg inputs/appos.dmg
           zstd -T0 -3 --rm tools/ios27/fullroot/out/root-full.img -o "$GITHUB_WORKSPACE/root-full-${{ inputs.ios27_build }}.img.zst"

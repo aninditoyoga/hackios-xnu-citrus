@@ -1,0 +1,116 @@
+name: Build iOS 27 (macOS / Private rclone Upload)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Build mode: overlay (fast, <15GB disk) or full-root (32GiB root-full.img)"
+        required: true
+        default: "overlay"
+        type: choice
+        options:
+          - overlay
+          - full-root
+      ios27_build:
+        description: "iOS 27 build ID for iPhone12,1 (24B156 = 27.2.1, 24A446 = 27.0.1)"
+        required: true
+        default: "24B156"
+        type: choice
+        options:
+          - 24B156
+          - 24A446
+      ipsw_url:
+        description: "Optional direct IPSW URL (leave empty to resolve via ipsw CLI)"
+        required: false
+        default: ""
+        type: string
+
+jobs:
+  build-ios27:
+    runs-on: macos-15
+    timeout-minutes: 240
+    steps:
+      - name: Verify private upload secrets
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+          RCLONE_REMOTE: ${{ secrets.RCLONE_REMOTE }}
+        run: |
+          if [ -z "$RCLONE_CONF" ] || [ -z "$RCLONE_REMOTE" ]; then
+            echo "::error::Set GitHub Secrets RCLONE_CONF (contents of rclone.conf) and RCLONE_REMOTE (e.g. gdrive:ios27-builds) before running this workflow."
+            exit 1
+          fi
+
+      - name: Check & free macOS runner disk space
+        run: |
+          df -h
+          if [ "${{ inputs.mode }}" = "full-root" ]; then
+            sudo rm -rf /Applications/Android* /Library/Developer/CoreSimulator/Images/* || true
+            df -h
+          fi
+
+      - name: Install tools (ipsw, rclone, zstd)
+        run: |
+          brew install blacktop/tap/ipsw rclone zstd
+          pip3 install --break-system-packages numpy || true
+
+      - name: Checkout hackios-xnu-citrus and Scion-Project/scion-kernel
+        run: |
+          git clone --depth 1 --branch ios27 "https://github.com/${{ github.repository }}.git" repo || true
+          git clone --depth 1 https://github.com/Scion-Project/scion-kernel.git scion
+
+      - name: Download iPhone12,1 iOS 27 IPSW & extract inputs
+        working-directory: scion
+        run: |
+          mkdir -p ipsw_dl inputs
+          if [ -n "${{ inputs.ipsw_url }}" ]; then
+            curl -L --fail --retry 3 -o ipsw_dl/restore.ipsw "${{ inputs.ipsw_url }}"
+          else
+            ipsw download ipsw --device iPhone12,1 --build "${{ inputs.ios27_build }}" --output ipsw_dl
+          fi
+          IPSW_FILE=$(ls ipsw_dl/*.ipsw | head -n 1)
+          IOS27_BUILD="${{ inputs.ios27_build }}" bash tools/ios27/s9/fetch-apple-inputs.sh "$IPSW_FILE" inputs
+          rm -rf ipsw_dl
+          df -h
+
+      - name: Prepare inputs & build overlay / small-libs
+        working-directory: scion
+        run: |
+          mkdir -p mnt_sys overlay_out
+          hdiutil attach -readonly -nobrowse -imagekey diskimage-class=CRawDiskImage -mountpoint mnt_sys inputs/systemos.dmg
+          trap 'hdiutil detach mnt_sys || true' EXIT
+          bash tools/ios27/s9/build-small-libs.sh overlay_out || true
+          bash tools/ios27/s9/build-overlay.sh inputs overlay_out || true
+          IOS27_BUILD="${{ inputs.ios27_build }}" bash tools/ios27/s9/prepare-root-inputs.sh mnt_sys/System/Library/Caches/com.apple.dyld overlay_out
+          hdiutil detach mnt_sys || true
+          tar --zstd -cf "$GITHUB_WORKSPACE/ios27-overlay-${{ inputs.ios27_build }}.tar.zst" overlay_out tools/ios27/fullroot/private inputs/n104ap.adt
+
+      - name: Build full iOS 27 rootfs (root-full.img)
+        if: inputs.mode == 'full-root'
+        working-directory: scion
+        run: |
+          export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+          sudo -E IOS27_BUILD="${{ inputs.ios27_build }}" bash tools/ios27/s9/build-root.sh inputs
+          rm -f inputs/os.dmg inputs/systemos.dmg inputs/appos.dmg
+          zstd -T0 -3 --rm tools/ios27/fullroot/out/root-full.img -o "$GITHUB_WORKSPACE/root-full-${{ inputs.ios27_build }}.img.zst"
+          cp tools/ios27/fullroot/out/root-full.img.inject "$GITHUB_WORKSPACE/root-full-${{ inputs.ios27_build }}.img.inject"
+
+      - name: Upload outputs to private rclone remote (no public GitHub artifacts)
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+          RCLONE_REMOTE: ${{ secrets.RCLONE_REMOTE }}
+        run: |
+          mkdir -p ~/.config/rclone
+          printf '%s\n' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf
+          chmod 600 ~/.config/rclone/rclone.conf
+          DEST="${RCLONE_REMOTE%/}/${{ inputs.ios27_build }}-${GITHUB_RUN_NUMBER}"
+          rclone copy "$GITHUB_WORKSPACE/ios27-overlay-${{ inputs.ios27_build }}.tar.zst" "$DEST/" --progress
+          if [ "${{ inputs.mode }}" = "full-root" ]; then
+            rclone copy "$GITHUB_WORKSPACE/root-full-${{ inputs.ios27_build }}.img.zst" "$DEST/" --progress
+            rclone copy "$GITHUB_WORKSPACE/root-full-${{ inputs.ios27_build }}.img.inject" "$DEST/" --progress
+          fi
+
+      - name: Clean up all Apple files & rclone config
+        if: always()
+        run: |
+          rm -rf ~/.config/rclone scion/inputs scion/ipsw_dl scion/tools/ios27/fullroot/out
+          rm -f "$GITHUB_WORKSPACE"/*.zst "$GITHUB_WORKSPACE"/*.inject

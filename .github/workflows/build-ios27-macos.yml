@@ -58,9 +58,12 @@ jobs:
           fi
 
       - name: Install tools (ipsw, rclone, zstd, overlay deps)
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_UPGRADE: "1"
         run: |
-          brew install blacktop/tap/ipsw rclone zstd meson ninja cmake bison flex
-          pip3 install --break-system-packages numpy || true
+          brew install blacktop/tap/ipsw rclone zstd
+          pip3 install --break-system-packages meson ninja numpy || true
 
       - name: Checkout hackios-xnu-citrus and Scion-Project/scion-kernel
         run: |

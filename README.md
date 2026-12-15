@@ -31,6 +31,63 @@ This repository is half of the project:
 
 Photographed on the phone, the Adreno GPU drawing (`gpu=1`). More in [Screenshots](#screenshots).
 
+## iOS 27 (`xnu-12377.121.6`) — `ios27` branch
+
+Branch `ios27` ports Scion's **iOS 27 (`xnu-12377.121.6`, Darwin Kernel Version 25.5.0)** kernel line to **POCO M3 (`citrus`, Qualcomm SM6115)**:
+
+- **Kernel (`DEVELOPMENT_ARM64_CITRUS`)**: built on Linux/WSL (`clang` + `xnu-deps`) via `xnu/line.sh apply ios27`. Uses **4 KB hardware page tables** (`ARM_PGSHIFT=12`, `!__ARM_16K_PG__`) for ARMv8.0 Cortex-A53/A73 (`TGran16=0`, `__ARM_PAN_AVAILABLE__=0`), GICv3, PSCI SMP (`SweetCPU` + `psci_smp.c`), `SweetPlatformExpert` (`device-tree` fallback + `xiaomi,citrus`), and `SWEET HFS`.
+- **QEMU verification (`-cpu cortex-a53` & `-cpu cortex-a76`)**:
+  - SMP 4-core verified (`SWEET CPU: 4/4 CPUs initialized, SGI1 verified`, `VAYU SMP TEST: 4/4 CPUs PASS` with `cpus=4 vayu27=1 vayu_smp=1 vayu_smp_test=1`).
+  - Minimal HFS+ rootfs (`citrus-rootfs-ios27.hfs`, `rd=md0`) boots to PID 1 (`/sbin/launchd` bring-up `init` + `/bin/hello` + `/bin/child`, passing `fork`, `exec`, `pipe`, 300 KB file `mmap`, and `devfs`).
+- **Full iOS 27 userland (`root-full.img`)**: `mach.development.citrus`, `loader.efi` (with `DeviceTree.n104ap.im4p`), minimal HFS+ rootfs (`citrus-rootfs-ios27.hfs`), and `.dmg.aea` decryption (`ipsw fw aea`) work on Linux/WSL; assembling the full 32 GiB HFSX `root-full.img` with SpringBoard and compiled overlay (`sbca.dylib`) via Scion's `tools/ios27/s9/` scripts requires macOS (`hdiutil`, `newfs_hfs`, and Xcode).
+
+### Building iOS 27 on Linux / WSL
+
+1. **Kernel (`mach.development.citrus`)**:
+   ```sh
+   bash xnu/line.sh apply ios27
+   # build with xnu-deps + xnu-clang (MACHINE_CONFIGS=CITRUS KERNEL_CONFIGS=DEVELOPMENT)
+   ```
+2. **Download & decrypt iOS 27 IPSW (`iPhone12,1`, build `24B156` / `24A446`)**:
+   - Download `iPhone12,1_27.2.1_24B156_Restore.ipsw` from Apple (via `ipsw download ipsw --device iPhone12,1 --build 24B156` or https://ipsw.me/iPhone12,1).
+   - Extract `DeviceTree.n104ap.im4p`, `appos.dmg` (`141-08824-252.dmg`), and decrypt `os.dmg.aea` (`141-08279-223.dmg.aea`) + `systemos.dmg.aea` (`141-10128-235.dmg.aea`) natively on Linux/WSL using `blacktop/ipsw`:
+     ```sh
+     ipsw extract --dmg sys --output ios27-inputs iPhone12,1_27.2.1_24B156_Restore.ipsw
+     ipsw extract --dmg fs  --output ios27-inputs iPhone12,1_27.2.1_24B156_Restore.ipsw
+     ipsw fw aea ios27-inputs/24B156__iPhone12,1/141-10128-235.dmg.aea --output ios27-inputs
+     ipsw fw aea ios27-inputs/24B156__iPhone12,1/141-08279-223.dmg.aea --output ios27-inputs
+     mv ios27-inputs/141-10128-235.dmg ios27-inputs/systemos.dmg
+     mv ios27-inputs/141-08279-223.dmg ios27-inputs/os.dmg
+     ```
+   - Rebuild `xnuloader/loader.efi` with genuine iOS 27 `DeviceTree.n104ap.im4p` identity:
+     ```sh
+     cd xnuloader && bash mkidentity.sh /path/to/DeviceTree.n104ap.im4p && bash build.sh
+     ```
+   - Note: Linux/WSL can build the minimal HFS+ bring-up rootfs (`citrus-rootfs-ios27.hfs` + `out/citrus-boot-ios27.img`), but cannot run Scion's `build-root.sh` directly because WSL2 lacks `hdiutil`/`newfs_hfs` and Xcode (`iPhoneOS` SDK) for `sbca.dylib`.
+
+### Building Full iOS 27 Rootfs (`root-full.img`) on macOS
+
+- **Requirements**: macOS 14+ (`/usr/bin/aea`, `hdiutil`, `newfs_hfs`), `blacktop/ipsw`, and **Xcode** (**Xcode 16.4** on macOS Sequoia 15.3+, or **Xcode 16.2** / **15.4** on macOS Sonoma 14.x with `DEVELOPER_DIR` set).
+- **Steps** (`tools/ios27/s9/*` lives in [`Scion-Project/scion-kernel`](https://github.com/Scion-Project/scion-kernel), not in this repository; clone it on macOS and reuse `os.dmg`, `systemos.dmg`, `appos.dmg` decrypted on Linux/WSL or start from the `.ipsw`):
+  ```sh
+  # 0. Clone Scion (contains tools/ios27/s9/*):
+  git clone --depth 1 https://github.com/Scion-Project/scion-kernel.git
+  cd scion-kernel
+
+  # 1. If starting from .ipsw on macOS:
+  bash tools/ios27/s9/fetch-apple-inputs.sh /path/to/iPhone12,1_27.2.1_24B156_Restore.ipsw inputs
+
+  # 2. Mount SystemOS read-only and prepare private cache/overlay inputs:
+  mkdir -p mnt_sys
+  hdiutil attach -readonly -nobrowse -imagekey diskimage-class=CRawDiskImage -mountpoint mnt_sys inputs/systemos.dmg
+  bash tools/ios27/s9/prepare-root-inputs.sh mnt_sys/System/Library/Caches/com.apple.dyld /path/to/overlay
+  hdiutil detach mnt_sys
+
+  # 3. Build the 32 GiB HFSX full rootfs (~20 GiB used):
+  sudo DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer bash tools/ios27/s9/build-root.sh inputs
+  # Output: tools/ios27/fullroot/out/root-full.img (+ root-full.img.inject)
+  ```
+
 ## What works
 
 | Works | Does not work (yet) |

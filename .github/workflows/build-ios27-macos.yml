@@ -65,10 +65,12 @@ jobs:
           if [ -n "${{ inputs.ipsw_url }}" ]; then
             curl -L --fail --retry 3 -o ipsw_dl/restore.ipsw "${{ inputs.ipsw_url }}"
           else
+            ipsw download ipsw --device iPhone12,1 --build "${{ inputs.ios27_build }}" --output ipsw_dl --confirm || \
             ipsw download ipsw --device iPhone12,1 --build "${{ inputs.ios27_build }}" --output ipsw_dl
           fi
-          IPSW_FILE=$(ls ipsw_dl/*.ipsw | head -n 1)
-          IOS27_BUILD="${{ inputs.ios27_build }}" bash tools/ios27/s9/fetch-apple-inputs.sh "$IPSW_FILE" inputs
+          IPSW_FILE=$(ls "$PWD"/ipsw_dl/*.ipsw | head -n 1)
+          ls -lh "$IPSW_FILE"
+          IOS27_BUILD="${{ inputs.ios27_build }}" bash tools/ios27/s9/fetch-apple-inputs.sh "$IPSW_FILE" "$PWD/inputs"
           rm -rf ipsw_dl
           df -h
 

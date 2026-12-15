@@ -62,7 +62,12 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_UPGRADE: "1"
         run: |
-          brew install blacktop/tap/ipsw rclone zstd
+          for i in 1 2 3; do
+            brew install blacktop/tap/ipsw rclone zstd && break
+            echo "brew install failed (attempt $i), retrying..."
+            sleep 5
+          done
+          command -v ipsw && command -v rclone && command -v zstd
           pip3 install --break-system-packages meson ninja numpy || true
 
       - name: Checkout hackios-xnu-citrus and Scion-Project/scion-kernel

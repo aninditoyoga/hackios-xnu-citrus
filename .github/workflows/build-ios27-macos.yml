@@ -129,14 +129,19 @@ jobs:
           printf '%s\n' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf
           chmod 600 ~/.config/rclone/rclone.conf
           DEST="${RCLONE_REMOTE%/}/${{ inputs.ios27_build }}-${GITHUB_RUN_NUMBER}"
-          rclone copy "$GITHUB_WORKSPACE/ios27-overlay-${{ inputs.ios27_build }}.tar.zst" "$DEST/" --progress
+          RCLONE_FLAGS="--drive-chunk-size 128M --retries 10 --low-level-retries 20 --transfers 2 --progress"
+          rclone copy "$GITHUB_WORKSPACE/ios27-overlay-${{ inputs.ios27_build }}.tar.zst" "$DEST/" $RCLONE_FLAGS
           if [ "${{ inputs.mode }}" = "full-root" ]; then
-            rclone copy "$GITHUB_WORKSPACE/root-full-${{ inputs.ios27_build }}.img.zst" "$DEST/" --progress
-            rclone copy "$GITHUB_WORKSPACE/root-full-${{ inputs.ios27_build }}.img.inject" "$DEST/" --progress
+            rclone copy "$GITHUB_WORKSPACE/root-full-${{ inputs.ios27_build }}.img.inject" "$DEST/" $RCLONE_FLAGS
+            split -b 2000m "$GITHUB_WORKSPACE/root-full-${{ inputs.ios27_build }}.img.zst" "$GITHUB_WORKSPACE/root-full-${{ inputs.ios27_build }}.img.zst.part."
+            rm -f "$GITHUB_WORKSPACE/root-full-${{ inputs.ios27_build }}.img.zst"
+            for part in "$GITHUB_WORKSPACE"/root-full-${{ inputs.ios27_build }}.img.zst.part.*; do
+              rclone copy "$part" "$DEST/" $RCLONE_FLAGS
+            done
           fi
 
       - name: Clean up all Apple files & rclone config
         if: always()
         run: |
           rm -rf ~/.config/rclone scion/inputs scion/ipsw_dl scion/tools/ios27/fullroot/out
-          rm -f "$GITHUB_WORKSPACE"/*.zst "$GITHUB_WORKSPACE"/*.inject
+          rm -f "$GITHUB_WORKSPACE"/*.zst* "$GITHUB_WORKSPACE"/*.inject

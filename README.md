@@ -68,8 +68,12 @@ Branch `ios27` ports Scion's **iOS 27 (`xnu-12377.121.6`, Darwin Kernel Version 
 ### Building Full iOS 27 Rootfs (`root-full.img`) on macOS
 
 - **Requirements**: macOS 14+ (`/usr/bin/aea`, `hdiutil`, `newfs_hfs`), `blacktop/ipsw`, and **Xcode** (**Xcode 16.4** on macOS Sequoia 15.3+, or **Xcode 16.2** / **15.4** on macOS Sonoma 14.x with `DEVELOPER_DIR` set).
-- **Steps** (from `scion-kernel`, reusing `os.dmg`, `systemos.dmg`, `appos.dmg` decrypted on Linux/WSL or starting from the `.ipsw`):
+- **Steps** (`tools/ios27/s9/*` lives in [`Scion-Project/scion-kernel`](https://github.com/Scion-Project/scion-kernel), not in this repository; clone it on macOS and reuse `os.dmg`, `systemos.dmg`, `appos.dmg` decrypted on Linux/WSL or start from the `.ipsw`):
   ```sh
+  # 0. Clone Scion (contains tools/ios27/s9/*):
+  git clone --depth 1 https://github.com/Scion-Project/scion-kernel.git
+  cd scion-kernel
+
   # 1. If starting from .ipsw on macOS:
   bash tools/ios27/s9/fetch-apple-inputs.sh /path/to/iPhone12,1_27.2.1_24B156_Restore.ipsw inputs
 

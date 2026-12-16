@@ -91,6 +91,10 @@ elif hdr == 2:
             '--pagesize', '4096', '--os_version', '11.0.0', '--os_patch_level', '2023-04']
 else:
     cmd += ['--header_version', '1']
+    if TARGET == 'citrus':
+        cmd += ['--base', '0x00000000', '--kernel_offset', '0x00008000',
+                '--ramdisk_offset', '0x01000000', '--second_offset', '0x00000000',
+                '--tags_offset', '0x00000100', '--pagesize', '4096']
 try:
     subprocess.check_call(cmd)
 finally:

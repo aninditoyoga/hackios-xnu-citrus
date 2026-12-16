@@ -162,6 +162,8 @@ SecMain (VOID)
   // Load DXE Core (Lime)
   FbMark (0x220000, 0xFF80FF00);
   Status = LoadDxeCoreFromFv (NULL, 0);
+  // LoadDxeCoreFromFv returned unexpectedly (Brown)
+  FbMark (0x2E0000, 0xFF804000);
   if (EFI_ERROR (Status)) {
     DEBUG ((EFI_D_ERROR, "Failed to Load DXE Core! Status = %r\n", Status));
   }

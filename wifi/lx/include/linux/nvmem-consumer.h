@@ -20,3 +20,4 @@ nvmem_cell_read(struct nvmem_cell *cell, size_t *len)
 }
 
 #endif
+

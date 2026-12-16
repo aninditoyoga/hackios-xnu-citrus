@@ -159,7 +159,8 @@ SecMain (VOID)
     return;
   }
 
-  // Load DXE Core
+  // Load DXE Core (Lime)
+  FbMark (0x220000, 0xFF80FF00);
   Status = LoadDxeCoreFromFv (NULL, 0);
   if (EFI_ERROR (Status)) {
     DEBUG ((EFI_D_ERROR, "Failed to Load DXE Core! Status = %r\n", Status));
@@ -194,3 +195,4 @@ SecEntry (VOID)
   // Enter Main SEC Function
   SecMain ();
 }
+

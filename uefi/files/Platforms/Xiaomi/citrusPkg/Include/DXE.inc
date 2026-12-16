@@ -26,15 +26,41 @@
   INF ArmPkg/Drivers/ArmGicDxe/ArmGicDxe.inf
   INF ArmPkg/Drivers/TimerDxe/TimerDxe.inf
 
+  INF Binaries/citrus/QcomPkg/Drivers/ChipInfoDxe/ChipInfoDxe.inf
+  INF Binaries/citrus/QcomPkg/Drivers/GLinkDxe/GLinkDxe.inf
+  INF Binaries/citrus/QcomPkg/Drivers/SmemDxe/SmemDxe.inf
+  INF Binaries/citrus/QcomPkg/Drivers/ULogDxe/ULogDxe.inf
+  INF Binaries/citrus/QcomPkg/Drivers/NpaDxe/NpaDxe.inf
+
   INF MdeModulePkg/Universal/Disk/DiskIoDxe/DiskIoDxe.inf
   INF MdeModulePkg/Universal/Disk/PartitionDxe/PartitionDxe.inf
   INF FatPkg/EnhancedFatDxe/Fat.inf
   INF MdeModulePkg/Universal/Disk/UnicodeCollation/EnglishDxe/EnglishDxe.inf
+
+  INF Binaries/citrus/QcomPkg/Drivers/DALSYSDxe/DALSYSDxe.inf
+  INF Binaries/citrus/QcomPkg/Drivers/VcsDxe/VcsDxe.inf
+  INF Binaries/citrus/QcomPkg/Drivers/ClockDxe/ClockDxe.inf
+  INF Binaries/citrus/QcomPkg/Drivers/HALIOMMUDxe/HALIOMMUDxe.inf
+  INF Binaries/citrus/QcomPkg/Drivers/HWIODxe/HWIODxe.inf
+  INF Binaries/citrus/QcomPkg/Drivers/GpiDxe/GpiDxe.inf
+  INF Binaries/citrus/QcomPkg/Drivers/I2CDxe/I2CDxe.inf
+  INF Binaries/citrus/QcomPkg/Drivers/SPMIDxe/SPMIDxe.inf
+  INF Binaries/citrus/QcomPkg/Drivers/TLMMDxe/TLMMDxe.inf
 
 !if $(USE_CUSTOM_DISPLAY_DRIVER) == 1
   INF Binaries/citrus/QcomPkg/Drivers/DisplayDxe/DisplayDxe.inf
 !else
   INF SiliciumPkg/Drivers/SimpleFbDxe/SimpleFbDxe.inf
 !endif
+
+  INF Binaries/citrus/QcomPkg/Drivers/PlatformInfoDxe/PlatformInfoDxe.inf
+  INF Binaries/citrus/QcomPkg/Drivers/ButtonsDxe/ButtonsDxe.inf
+  INF Binaries/citrus/QcomPkg/Drivers/PmicDxe/PmicDxeLa.inf
+  INF Binaries/citrus/QcomPkg/Drivers/UsbPwrCtrlDxe/UsbPwrCtrlDxe.inf
+  INF Binaries/citrus/QcomPkg/Drivers/AdcDxe/AdcDxe.inf
+  INF Binaries/citrus/QcomPkg/Drivers/TsensDxe/TsensDxe.inf
+  INF Binaries/citrus/QcomPkg/Drivers/UsbfnDwc3Dxe/UsbfnDwc3Dxe.inf
+  INF Binaries/citrus/QcomPkg/Drivers/UsbDeviceDxe/UsbDeviceDxe.inf
+  INF Binaries/citrus/QcomPkg/Drivers/UsbConfigDxe/UsbConfigDxe.inf
 
   INF MdeModulePkg/Universal/BdsDxe/BdsDxe.inf

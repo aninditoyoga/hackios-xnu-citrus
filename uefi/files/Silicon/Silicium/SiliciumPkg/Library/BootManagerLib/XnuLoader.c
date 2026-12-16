@@ -275,8 +275,8 @@ XnuLoaderMain ()
   EFI_TIME Time;
 
   {
-    volatile UINT32 *Fb = (volatile UINT32 *)(UINTN)(0x5C000000ULL + 0x60000ULL);
-    for (UINTN i = 0; i < 0x60000 / 4; i++) {
+    volatile UINT32 *Fb = (volatile UINT32 *)(UINTN)(0x5C000000ULL + 0x1A0000ULL);
+    for (UINTN i = 0; i < 0x40000 / 4; i++) {
       Fb[i] = 0xFF0000FF;
     }
   }
@@ -285,8 +285,8 @@ XnuLoaderMain ()
   StartPayloadLoader ();
 
   {
-    volatile UINT32 *Fb = (volatile UINT32 *)(UINTN)(0x5C000000ULL + 0xC0000ULL);
-    for (UINTN i = 0; i < 0x60000 / 4; i++) {
+    volatile UINT32 *Fb = (volatile UINT32 *)(UINTN)(0x5C000000ULL + 0x1E0000ULL);
+    for (UINTN i = 0; i < 0x40000 / 4; i++) {
       Fb[i] = 0xFFFFFF00;
     }
   }

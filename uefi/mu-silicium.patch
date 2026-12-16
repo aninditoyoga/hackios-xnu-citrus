@@ -55,7 +55,7 @@ diff --git a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c b
 index 9b18ddb..f5bff32 100644
 --- a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
 +++ b/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
-@@ -1,241 +1,245 @@
+@@ -1,241 +1,248 @@
 -/**
 -  Copyright (C) DuoWoA authors. All rights reserved.
 -  Copyright (C) Microsoft Corporation. All rights reserved.
@@ -338,6 +338,7 @@ index 9b18ddb..f5bff32 100644
 +EFIAPI
 +PlatformBootManagerBeforeConsole ()
 +{
++  for (UINTN i = 0; i < 0x40000 / 4; i++) ((volatile UINT32 *)(UINTN)0x5C0E0000ULL)[i] = 0xFF00FFFF;
 +  // Signal End Of DXE
 +  EfiEventGroupSignal (&gEfiEndOfDxeEventGroupGuid);
 +
@@ -398,6 +399,7 @@ index 9b18ddb..f5bff32 100644
 +EFIAPI
 +PlatformBootManagerAfterConsole ()
 +{
++  for (UINTN i = 0; i < 0x40000 / 4; i++) ((volatile UINT32 *)(UINTN)0x5C120000ULL)[i] = 0xFFFF00FF;
 +  EFI_STATUS                    Status      = EFI_SUCCESS;
 +  EFI_GRAPHICS_OUTPUT_PROTOCOL *GopProtocol = NULL;
 +
@@ -530,6 +532,7 @@ index 9b18ddb..f5bff32 100644
 +EFIAPI
 +PlatformBootManagerBdsEntry ()
 +{
++  for (UINTN i = 0; i < 0x40000 / 4; i++) ((volatile UINT32 *)(UINTN)0x5C160000ULL)[i] = 0xFFFFFFFF;
 +  EFI_STATUS Status;
 +
 +  // Setup Secure Boot

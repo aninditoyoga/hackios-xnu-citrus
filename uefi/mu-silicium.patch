@@ -2,11 +2,32 @@ diff --git a/BootShim/BootShim.S b/BootShim/BootShim.S
 index 4d20855..3c3b17b 100644
 --- a/BootShim/BootShim.S
 +++ b/BootShim/BootShim.S
-@@ -28,6 +28,27 @@ _CopyLoop:
+@@ -19,15 +19,48 @@
+ _Start:
++#if FD_BASE == 0x5FC00000
++  movz  x5, #0x5C00, lsl #16
++  movz  x6, #6, lsl #16
++  movz  w2, #0xFF00
++  movk  w2, #0xFF00, lsl #16
++_FbGreen:
++  str   w2, [x5], #4
++  sub   x3, x5, #4
++  dc    cvac, x3
++  subs  x6, x6, #4
++  b.ne  _FbGreen
++  dsb   sy
++#endif
+   mov   x4, x1
+   ldr   x5, =FD_BASE
+   cmp   x4, x5
+   beq   _Entry
+   ldr   x6,  =FD_SIZE
+ 
+ _CopyLoop:
+   ldp   x2, x3, [x4], #16
    stp   x2, x3, [x5], #16
    subs  x6, x6, #16
    b.ne  _CopyLoop
-+
 +#ifdef PAYLOAD_BASE
 +  /* x4 now points just past the FD: an optional "XNUP" payload may follow */
 +  ldr   w2, [x4]
@@ -34,7 +55,7 @@ diff --git a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c b
 index 9b18ddb..f5bff32 100644
 --- a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
 +++ b/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
-@@ -1,241 +1,245 @@
+@@ -1,241 +1,248 @@
 -/**
 -  Copyright (C) DuoWoA authors. All rights reserved.
 -  Copyright (C) Microsoft Corporation. All rights reserved.
@@ -317,6 +338,7 @@ index 9b18ddb..f5bff32 100644
 +EFIAPI
 +PlatformBootManagerBeforeConsole ()
 +{
++  for (UINTN i = 0; i < 0x40000 / 4; i++) ((volatile UINT32 *)(UINTN)0x5C0E0000ULL)[i] = 0xFF00FFFF;
 +  // Signal End Of DXE
 +  EfiEventGroupSignal (&gEfiEndOfDxeEventGroupGuid);
 +
@@ -377,6 +399,7 @@ index 9b18ddb..f5bff32 100644
 +EFIAPI
 +PlatformBootManagerAfterConsole ()
 +{
++  for (UINTN i = 0; i < 0x40000 / 4; i++) ((volatile UINT32 *)(UINTN)0x5C120000ULL)[i] = 0xFFFF00FF;
 +  EFI_STATUS                    Status      = EFI_SUCCESS;
 +  EFI_GRAPHICS_OUTPUT_PROTOCOL *GopProtocol = NULL;
 +
@@ -509,6 +532,7 @@ index 9b18ddb..f5bff32 100644
 +EFIAPI
 +PlatformBootManagerBdsEntry ()
 +{
++  for (UINTN i = 0; i < 0x40000 / 4; i++) ((volatile UINT32 *)(UINTN)0x5C160000ULL)[i] = 0xFFFFFFFF;
 +  EFI_STATUS Status;
 +
 +  // Setup Secure Boot

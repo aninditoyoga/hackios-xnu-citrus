@@ -25,6 +25,18 @@ jobs:
           git -C "$MU" submodule update --init --recursive
           git -C "$MU" apply --whitespace=nowarn "$GITHUB_WORKSPACE/uefi/mu-silicium.patch"
           cp -r "$GITHUB_WORKSPACE/uefi/files/." "$MU/"
+          sed -i 's/0xF0000000ULL/0x80000000ULL/' "$MU/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/XnuLoader.h"
+          python3 - "$MU/Platforms/Xiaomi/citrusPkg/Library/MemoryMapLib/MemoryMapLib.c" <<'PY'
+          import sys
+          p = sys.argv[1]
+          s = open(p).read()
+          entry = '  {"XNU Payload",       0x80000000, 0x04000000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK_XN},\n'
+          assert 'Info Blk' in s and 'XNU Payload' not in s
+          s = s.replace('  // Other Regions\n', entry + '\n  // Other Regions\n', 1)
+          open(p, 'w').write(s)
+          PY
+          grep -q '0x80000000ULL' "$MU/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/XnuLoader.h"
+          grep -q 'XNU Payload' "$MU/Platforms/Xiaomi/citrusPkg/Library/MemoryMapLib/MemoryMapLib.c"
 
       - name: Setup Python venv and mu_nasm workaround
         run: |

@@ -16,10 +16,19 @@
 . "$(dirname "$(readlink -f "$0")")/lib.sh"
 load_device "$1"; shift
 skip() { [[ " $SKIP " == *" $1 "* ]]; }
+BOOTLOADER=${BOOTLOADER:-silicium}
+resolve_ios_version
 mkdir -p out
 
 if ! skip kernel; then
-	if [ -d "${THEOS:-$HOME/theos}/sdks/iPhoneOS16.5.sdk" ] && command -v clang >/dev/null; then
+	if [ "$IOS_VERSION" = 27 ]; then
+		K=xnu-src/ios27/BUILD/obj/mach.development.citrus
+		if [ -f "$K" ]; then
+			echo "build: iOS 27 kernel $(stat -c %s "$K") bytes ($K)"
+		else
+			echo "build: iOS 27 kernel not built yet; build it with xnu/line.sh apply ios27 && ./xnu-build.sh"
+		fi
+	elif [ -d "${THEOS:-$HOME/theos}/sdks/iPhoneOS16.5.sdk" ] && command -v clang >/dev/null; then
 		[ -d xnu-src ] || xnu/apply.sh
 		[ -x xnu-deps/host/bin/ld64 ] || xnu-deps/setup.sh
 		# Wi-Fi radio driver: ath11k (WCN6750) or ath10k (WCN3980)
@@ -45,16 +54,42 @@ if ! skip loader; then
 fi
 
 if ! skip images; then
-	have_userland
-	[ -d ios165/rootfs ] || die "no iOS files yet: run ios165/fetch.sh first (it downloads them from Apple to this machine)"
-	env REST=1 $USERLAND_VARS "$@" userland/build.sh
+	if [ "$IOS_VERSION" = 27 ] && [ "${FORCE_USERLAND:-0}" != 1 ]; then
+		R=$(resolve_root_image || true)
+		[ -n "$R" ] && echo "build: iOS 27 root image $R" || echo "build: no iOS 27 root image yet (out/citrus-rootfs-ios27.hfs or out/root-full.img)"
+	else
+		have_userland
+		[ -d ios165/rootfs ] || die "no iOS files yet: run ios165/fetch.sh first (it downloads them from Apple to this machine)"
+		env REST=1 $USERLAND_VARS "$@" userland/build.sh
+	fi
 fi
 
 if ! skip boot && [ "$KIND" = phone ]; then
-	# the UEFI with the loader inside, the way `xl enter` makes it: the loader then brings up its USB link
-	L=xnuloader/loader.efi; [ -f $L ] || L=prebuilt/loader.efi
-	python3 xnuloader/mkpayload.py -o out/usb-payload.bin loader.efi=$L --usb > /dev/null
-	FD_BASE=$FD_BASE FD_SIZE=$FD_SIZE PAYLOAD_BASE=$PAYLOAD_BASE UEFI_FD=$UEFI_FD DTB=$DTB UEFI_TARGET=$UEFI_TARGET \
-		python3 mkxnuimg.py -p out/usb-payload.bin -o out/$DEVICE-boot.img
-	echo "build: out/$DEVICE-boot.img -- boot it with: fastboot boot out/$DEVICE-boot.img (or common/run.sh $DEVICE)"
+	if [ "$BOOTLOADER" = opencore ]; then
+		ensure_opencore
+		K=$(resolve_kernel_path)
+		L=$(resolve_loader_path)
+		R=$(resolve_root_image || true)
+		if [ ! -d "$OPENCORE_DUMP" ]; then
+			echo "build: dumping phone via xnu-opencore into $OPENCORE_DUMP"
+			"$OPENCORE_DIR/opencore" dump ${OPENCORE_ROOT:+--root} -o "$OPENCORE_DUMP" ||
+				die "opencore dump failed (connect phone via ADB or set OPENCORE_DUMP)"
+		fi
+		oc_args=(-o "$OPENCORE_OUT" --kernel "$K" --loader "$L")
+		[ -n "${DTB:-}" ] && [ -f "$DTB" ] && oc_args+=(--dtb "$DTB")
+		[ -n "$R" ] && [ -f "$R" ] && oc_args+=(--root-image "$R")
+		for arg in ${BOOTARGS:-}; do
+			oc_args+=(--arg "$arg")
+		done
+		"$OPENCORE_DIR/opencore" build "$OPENCORE_DUMP" "${oc_args[@]}"
+		"$OPENCORE_DIR/opencore" pack "$OPENCORE_EFI" -o "out/$DEVICE-boot.img"
+		echo "build: out/$DEVICE-boot.img (OpenCore iOS $IOS_VERSION) -- boot it with: BOOTLOADER=opencore IOS_VERSION=$IOS_VERSION common/run.sh $DEVICE"
+	else
+		# the UEFI with the loader inside, the way `xl enter` makes it: the loader then brings up its USB link
+		L=$(resolve_loader_path)
+		python3 xnuloader/mkpayload.py -o out/usb-payload.bin loader.efi="$L" --usb > /dev/null
+		FD_BASE=$FD_BASE FD_SIZE=$FD_SIZE PAYLOAD_BASE=$PAYLOAD_BASE UEFI_FD=$UEFI_FD DTB=$DTB UEFI_TARGET=$UEFI_TARGET \
+			python3 mkxnuimg.py -p out/usb-payload.bin -o "out/$DEVICE-boot.img"
+		echo "build: out/$DEVICE-boot.img -- boot it with: fastboot boot out/$DEVICE-boot.img (or common/run.sh $DEVICE)"
+	fi
 fi

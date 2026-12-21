@@ -6,7 +6,7 @@ on:
       build_kernel:
         description: "Build XNU kernel from source (requires downloading Theos + iPhoneOS16.5.sdk)"
         required: false
-        default: "false"
+        default: "true"
         type: boolean
   push:
     branches:
@@ -36,7 +36,7 @@ jobs:
           lld-link --version || true
 
       - name: Setup Theos + iPhoneOS16.5.sdk (optional kernel build)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_kernel }}
+        if: ${{ github.event_name == 'push' || inputs.build_kernel }}
         run: |
           git clone --depth 1 https://github.com/theos/theos.git "$HOME/theos"
           mkdir -p "$HOME/theos/sdks" "$HOME/theos/toolchain"
@@ -52,14 +52,14 @@ jobs:
           xnuloader/build.sh citrus
 
       - name: Test compile ath10k (tools/mk-ath10k.sh)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_kernel }}
+        if: ${{ github.event_name == 'push' || inputs.build_kernel }}
         run: |
           [ -d xnu-src ] || xnu/apply.sh
           [ -x xnu-deps/host/bin/ld64 ] || xnu-deps/setup.sh --stage1
           tools/mk-ath10k.sh
 
       - name: Build XNU kernel (if Theos SDK is present)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_kernel }}
+        if: ${{ github.event_name == 'push' || inputs.build_kernel }}
         run: |
           if [ -d "$HOME/theos/sdks/iPhoneOS16.5.sdk" ]; then
             xnu-deps/setup.sh --stage2 || { echo "=== exporthdrs.log ==="; tail -n 120 xnu-deps/exporthdrs.log; exit 1; }

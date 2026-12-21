@@ -46,3 +46,4 @@ acpi_evaluate_object(acpi_handle obj, acpi_string pathname, void *ext_params, st
 }
 
 #endif
+

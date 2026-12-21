@@ -10,8 +10,30 @@
 . "$(dirname "$(readlink -f "$0")")/lib.sh"
 load_device "$1"
 SECS=${2:-$DEFAULT_SECS}
+BOOTLOADER=${BOOTLOADER:-silicium}
+resolve_ios_version
 mkdir -p logs
-[ -f userland/root.apfs ] && [ -f userland/system.apfs ] || die "no images: run common/build.sh $DEVICE first"
+
+if [ "$BOOTLOADER" = opencore ]; then
+	ensure_opencore
+	[ -d "$OPENCORE_EFI" ] || die "no OpenCore EFI at $OPENCORE_EFI: run BOOTLOADER=opencore IOS_VERSION=$IOS_VERSION common/build.sh $DEVICE first"
+	case "$KIND" in
+	qemu)
+		"$OPENCORE_DIR/opencore" qemu "$OPENCORE_EFI" --duet --secs "$SECS" |
+			tee "logs/qemu-opencore-$(date +%H%M%S).log"
+		;;
+	phone)
+		command -v fastboot >/dev/null || die "fastboot is not installed"
+		"$OPENCORE_DIR/opencore" boot "$OPENCORE_EFI" --secs "$SECS"
+		;;
+	*) die "unknown KIND=$KIND in common/devices/$DEVICE.conf" ;;
+	esac
+	exit 0
+fi
+
+if [ "$IOS_VERSION" = 16 ]; then
+	[ -f userland/root.apfs ] && [ -f userland/system.apfs ] || die "no images: run common/build.sh $DEVICE first"
+fi
 
 case "$KIND" in
 qemu)

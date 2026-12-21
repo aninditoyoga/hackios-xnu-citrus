@@ -50,7 +50,11 @@ else:
     parts = {'shim': os.path.join(PREBUILT, 'BootShim.bin'), 'fd': os.path.join(PREBUILT, 'SILICIUM_UEFI.fd'),
              'dtb': os.path.join(PREBUILT, 'redwood.dtb'), 'ramdisk': os.path.join(PREBUILT, 'ramdisk'),
              'mkbootimg': os.path.join(PREBUILT, 'mkbootimg.py')}
-    if os.environ.get('UEFI_FD'): parts['fd'] = os.environ['UEFI_FD']
+    if os.environ.get('UEFI_FD'):
+        parts['fd'] = os.environ['UEFI_FD']
+        cand_shim = os.path.join(os.path.dirname(os.environ['UEFI_FD']), 'BootShim.bin')
+        if os.path.isfile(cand_shim): parts['shim'] = cand_shim
+    if os.environ.get('UEFI_SHIM'): parts['shim'] = os.environ['UEFI_SHIM']
 shim = open(parts['shim'], 'rb').read()
 fd = open(parts['fd'], 'rb').read()
 assert len(fd) == FD_SIZE, hex(len(fd))
@@ -80,17 +84,17 @@ if hdr == 0:
             '--ramdisk_offset', '0x01000000', '--second_offset', '0x00000000',
             '--tags_offset', '0x01e00000', '--pagesize', '4096']
 elif hdr == 2:
-    # the layout the Poco M3's bootloader took in the image that worked:
-    # header version 2, a 16 MB header area, the kernel at 0x1000000 in the file
-    # and loaded at 0x8000.
-    kernel_file_offset = 0x01000000
-    kernel_len = os.path.getsize(kernel)
-    ramdisk_offset = kernel_file_offset + ((kernel_len + 4095) // 4096) * 4096
-    cmd += ['--header_version', '2', '--base', hex(kernel_file_offset), '--kernel_offset', hex(kernel_file_offset),
-            '--ramdisk_offset', hex(ramdisk_offset), '--second_offset', '0x00000000',
-            '--tags_offset', '0x00000100', '--pagesize', '4096', '--os_version', '0x20000199']
+    # Poco M3 (citrus) stock ABL expects Android boot header v2 with MIUI-compatible offsets.
+    cmd += ['--header_version', '2', '--base', '0x00000000', '--kernel_offset', '0x00008000',
+            '--ramdisk_offset', '0x01000000', '--second_offset', '0x00000000',
+            '--tags_offset', '0x00000100', '--dtb', parts['dtb'], '--dtb_offset', '0x01f00000',
+            '--pagesize', '4096', '--os_version', '11.0.0', '--os_patch_level', '2023-04']
 else:
     cmd += ['--header_version', '1']
+    if TARGET == 'citrus':
+        cmd += ['--base', '0x00000000', '--kernel_offset', '0x00008000',
+                '--ramdisk_offset', '0x01000000', '--second_offset', '0x00000000',
+                '--tags_offset', '0x00000100', '--pagesize', '4096']
 try:
     subprocess.check_call(cmd)
 finally:

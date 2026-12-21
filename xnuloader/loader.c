@@ -44,6 +44,39 @@ struct payload_entry { char name[16]; uint32_t size; uint32_t reserved; };
 #define PAYLOAD_MAX_SIZE    0x04000000ULL         /* RAM reserved for the payload in the UEFI memory map */
 
 /* ------------------------------------------------------------------------ */
+/* LOADER_DIAG: on-screen breadcrumbs.                                      */
+/*                                                                           */
+/* The phone has no serial console and its text output is unreadable from   */
+/* the bench, so a diagnostic build paints the stage it reached as a color  */
+/* band in the framebuffer (the same trick the UEFI stages use, at offsets  */
+/* the firmware does not touch: 0x320000 and up). Build with -DLOADER_DIAG; */
+/* the normal build is unaffected. Bands persist: the watchdog is not armed */
+/* and the failure paths hang instead of resetting, so the last band stays  */
+/* on the screen.                                                            */
+
+#ifdef LOADER_DIAG
+#define DIAG_FB             0x5C000000ULL
+#define DIAG_BAND_SIZE      0x40000U
+
+static void
+diag_mark(uint64_t offset, uint32_t color)
+{
+	volatile uint32_t *fb = (volatile uint32_t *)(uintptr_t)(DIAG_FB + offset);
+	uint64_t a;
+
+	for (uint32_t i = 0; i < DIAG_BAND_SIZE / 4; i++) {
+		fb[i] = color;
+	}
+	for (a = DIAG_FB + offset; a < DIAG_FB + offset + DIAG_BAND_SIZE; a += 64) {
+		__asm__ volatile ("dc cvac, %0" :: "r"(a) : "memory");
+	}
+	__asm__ volatile ("dsb sy" ::: "memory");
+}
+#else
+#define diag_mark(offset, color) ((void)0)
+#endif
+
+/* ------------------------------------------------------------------------ */
 /* XNU structures (pexpert/pexpert/arm64/boot.h, mach-o/loader.h)           */
 
 struct boot_video {
@@ -2531,11 +2564,16 @@ extern char __ImageBase;
 static void EFIAPI
 exception_handler(int64_t type, uint64_t *ctx)
 {
+	diag_mark(0x560000, 0xFFFF00FF);           /* magenta: exception taken */
 	print("\nUEFI EXCEPTION type=%d elr=%x esr=%x far=%x lr=%x sp=%x spsr=%x\n", (uint64_t)type, ctx[EXC_CTX_ELR],
 	    ctx[EXC_CTX_ESR], ctx[EXC_CTX_FAR], ctx[EXC_CTX_LR], ctx[EXC_CTX_SP], ctx[EXC_CTX_SPSR]);
 	print("loader image base %x (elr offset %x)\n", (uint64_t)(uintptr_t)&__ImageBase,
 	    ctx[EXC_CTX_ELR] - (uint64_t)(uintptr_t)&__ImageBase);
 	flush_log();
+#ifdef LOADER_DIAG
+	for (;;) {
+	}
+#endif
 	ST->rt->reset_system(0 /* EfiResetCold */, 0, 0, NULL);
 	for (;;) {
 	}
@@ -3553,9 +3591,11 @@ usb_start(void)
 		BS->close_event(event);
 	}
 	if (EFI_ERROR(BS->locate_protocol(&usb_guid, NULL, (void **)&USB))) {
+		diag_mark(0x3E0000, 0xFFFF0000);       /* red: USB device protocol missing */
 		print("usb: device protocol not found\n");
 		return 0;
 	}
+	diag_mark(0x3E0000, 0xFF00FF00);           /* green: USB device protocol found */
 	set.device_descriptor = usb_dev_desc;
 	set.descriptors = &cfg;
 	set.ss_device_descriptor = usb_ss_dev_desc;
@@ -3566,14 +3606,18 @@ usb_start(void)
 	set.strings = strings;
 	efi_status s = USB->start_ex(&set);
 	if (EFI_ERROR(s)) {
+		diag_mark(0x420000, 0xFFFF0000);       /* red: start_ex failed */
 		print("usb: start failed %x\n", s);
 		return 0;
 	}
+	diag_mark(0x420000, 0xFF00FF00);           /* green: start_ex ok */
 	if (EFI_ERROR(USB->allocate_transfer_buffer(USB_CHUNK, (void **)&usb_rx_buf)) ||
 	    EFI_ERROR(USB->allocate_transfer_buffer(USB_CHUNK, (void **)&usb_tx_buf))) {
+		diag_mark(0x4A0000, 0xFFFF0000);       /* red: no transfer buffers */
 		print("usb: no transfer buffers\n");
 		return 0;
 	}
+	diag_mark(0x4A0000, 0xFF00FF00);           /* green: transfer buffers ok */
 	print("usb: started\n");
 	return 1;
 }
@@ -4014,6 +4058,7 @@ efi_main(efi_handle image, efi_system_table *st)
 	BS = st->bs;
 	IMAGE = image;
 
+	diag_mark(0x320000, 0xFF808080);          /* grey: efi_main entered */
 	BS->set_watchdog_timer(0, 0, 0, NULL);
 	print("== XNULOADER v3 ==\n");
 	print("CurrentEL=%x MIDR=%x MMFR0=%x CNTFRQ=%d image=%x\n", READ_SYSREG(CurrentEL) >> 2, READ_SYSREG(MIDR_EL1),
@@ -4039,19 +4084,30 @@ efi_main(efi_handle image, efi_system_table *st)
 	}
 	print("platform %s\n", PLAT->name);
 
+	diag_mark(0x360000, 0xFFFFFFFF);          /* white: console prints done */
 	install_exception_hook();
+#ifndef LOADER_DIAG
 	wdt_arm();
+#endif
 
 	int have_payload = parse_payload(&pi, 0);
+	diag_mark(0x3A0000, have_payload ? 0xFF00FF00 : 0xFFFF0000);   /* green: payload ok / red: none */
 	if (have_payload && pi.usb_mode && usb_start()) {
+		diag_mark(0x460000, 0xFF00FF00);       /* green: USB up, command loop */
 		flush_log();
 		usb_command_loop();
 	}
 
 	/* One-shot mode: run the kernel that came with the image, then reset. */
 	if (have_payload) {
+		diag_mark(0x4E0000, 0xFFFF8000);       /* orange: no USB link, trying the kernel */
 		run_kernel(0, 0);
 	}
+	diag_mark(0x520000, 0xFF804000);           /* brown: giving up -> reboot */
+#ifdef LOADER_DIAG
+	for (;;) {
+	}
+#endif
 	reboot();
 	return 0;
 }

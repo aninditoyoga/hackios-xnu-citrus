@@ -2725,6 +2725,10 @@ static struct {
 static uint64_t win_base, win_size; /* XNU's physical memory window, claimed once */
 static uint64_t resident_rd_size;   /* root image kept in the window, 0 if none */
 static uint64_t resident_rd_pa;     /* ... at this physical address (0: the payload header's offset) */
+#define MAX_RD_CHUNKS 8
+static uint64_t rd_chunk_pa[MAX_RD_CHUNKS];
+static uint64_t rd_chunk_size[MAX_RD_CHUNKS];
+static uint32_t rd_chunk_count;
 static char last_result[64] = "idle";
 
 static void
@@ -2902,7 +2906,12 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
 	if (pi.resident_rd != 0) {
 		resident_rd_size = pi.resident_rd;
 	}
-	if (resident_rd_size != 0) {
+	if (resident_rd_size != 0 && rd_chunk_count > 1) {
+		print("resident image split into %d chunks (total %x bytes)\n", (uint64_t)rd_chunk_count, resident_rd_size);
+		if (rd_size == 0) {
+			rd_resident = 1;
+		}
+	} else if (resident_rd_size != 0) {
 		uint64_t res_pa = resident_rd_pa != 0 ? resident_rd_pa : phys_base + RESIDENT_RD_OFFSET;
 		uint64_t res_size = (resident_rd_size + PAGE_SIZE_MAX - 1) & ~(PAGE_SIZE_MAX - 1);
 		uint64_t low = (kern_hi + rd_size + PAGE_SIZE_MAX - 1) & ~(PAGE_SIZE_MAX - 1);
@@ -3221,13 +3230,26 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
 	 * images present the big resident one is the root and the payload's
 	 * small one is the second disk.
 	 */
-	if (rd_size != 0 || rd1_size != 0) {
-		uint64_t first[2] = { rd1_size != 0 ? rd1_pa : rd_pa, rd1_size != 0 ? rd1_size : rd_size };
-		dt_prop(&w, "RAMDisk", first, sizeof(first));
-	}
-	if (rd_size != 0 && rd1_size != 0) {
-		uint64_t second[2] = { rd_pa, rd_size };
-		dt_prop(&w, "RAMDisk1", second, sizeof(second));
+	if (rd_chunk_count > 1) {
+		uint64_t chunks[MAX_RD_CHUNKS * 2];
+		for (uint32_t ci = 0; ci < rd_chunk_count; ci++) {
+			chunks[ci * 2] = rd_chunk_pa[ci];
+			chunks[ci * 2 + 1] = rd_chunk_size[ci];
+		}
+		dt_prop(&w, "RAMDiskChunks", chunks, rd_chunk_count * 16);
+		if (rd_size != 0) {
+			uint64_t second[2] = { rd_pa, rd_size };
+			dt_prop(&w, "RAMDisk1", second, sizeof(second));
+		}
+	} else {
+		if (rd_size != 0 || rd1_size != 0) {
+			uint64_t first[2] = { rd1_size != 0 ? rd1_pa : rd_pa, rd1_size != 0 ? rd1_size : rd_size };
+			dt_prop(&w, "RAMDisk", first, sizeof(first));
+		}
+		if (rd_size != 0 && rd1_size != 0) {
+			uint64_t second[2] = { rd_pa, rd_size };
+			dt_prop(&w, "RAMDisk1", second, sizeof(second));
+		}
 	}
 	dt_end(&w);
 	if (more_cores && plat->timeout_scale != 0) {
@@ -3764,6 +3786,7 @@ fb_command(char *cmd)
 			if (starts_with(cmd, "oem ramdisk none")) {
 				resident_rd_size = 0;
 				resident_rd_pa = 0;
+				rd_chunk_count = 0;
 				fb_reply("OKAY", "");
 				return;
 			}
@@ -3786,14 +3809,72 @@ fb_command(char *cmd)
 				uint64_t size = (total + PAGE_SIZE_MAX - 1) & ~(PAGE_SIZE_MAX - 1);
 				uint64_t tail = 0x4200000;
 
-				if (win_size < RESIDENT_RD_KERNEL_MIN + size + tail) {
-					fb_reply("FAIL", "too big for the window");
-					return;
-				}
-				resident_rd_pa = win_base + ((win_size - size - tail) & ~0x1fffffULL);
+				rd_chunk_count = 0;
 				resident_rd_size = 0;
-				dest = (uint8_t *)(uintptr_t)resident_rd_pa;
-				limit = size;
+				/*
+				 * On 4 GB phones (citrus), a 2.3 GiB system image inside the main window
+				 * leaves < 150 MB for XNU + iOS (Jetsam kills backboardd). When single-block
+				 * placement would leave less than 1 GiB free, spill the front of the image
+				 * into extra >= 64 MB free UEFI regions and keep only the remainder at the top
+				 * of the main window.
+				 */
+				if (win_size < size + tail + 0x40000000ULL) {
+					uint64_t rem = size;
+					static uint8_t mmap_buf[32768];
+					uint64_t msz = sizeof(mmap_buf), mkey = 0, dsz = 0;
+					uint32_t dver = 0;
+
+					if (!EFI_ERROR(BS->get_memory_map(&msz, mmap_buf, &mkey, &dsz, &dver))) {
+						for (uint64_t off = 0; off < msz && rem > 0 && rd_chunk_count + 1 < MAX_RD_CHUNKS; off += dsz) {
+							efi_memory_descriptor *d = (efi_memory_descriptor *)(mmap_buf + off);
+							uint64_t b = d->phys_start;
+							uint64_t s = d->pages << 12;
+
+							if (d->type != EfiConventionalMemory || s < 0x4000000ULL) {
+								continue;
+							}
+							if (b < win_base + win_size && b + s > win_base) {
+								continue;
+							}
+							uint64_t take = s < rem ? s : rem;
+							uint64_t addr = b;
+							if (!EFI_ERROR(BS->allocate_pages(AllocateAddress, EfiLoaderData, take >> 12, &addr))) {
+								rd_chunk_pa[rd_chunk_count] = b;
+								rd_chunk_size[rd_chunk_count] = take;
+								rd_chunk_count++;
+								rem -= take;
+								print("ramdisk chunk %d: pa %x size %x\n", (uint64_t)(rd_chunk_count - 1), b, take);
+							}
+						}
+					}
+					if (rem > 0) {
+						if (win_size < RESIDENT_RD_KERNEL_MIN + rem + tail) {
+							fb_reply("FAIL", "too big for multi-block RAM");
+							rd_chunk_count = 0;
+							return;
+						}
+						uint64_t tail_pa = win_base + ((win_size - rem - tail) & ~0x1fffffULL);
+						rd_chunk_pa[rd_chunk_count] = tail_pa;
+						rd_chunk_size[rd_chunk_count] = rem;
+						rd_chunk_count++;
+						print("ramdisk chunk %d (window): pa %x size %x\n", (uint64_t)(rd_chunk_count - 1), tail_pa, rem);
+					}
+					if (rd_chunk_count == 1) {
+						resident_rd_pa = rd_chunk_pa[0];
+						dest = (uint8_t *)(uintptr_t)resident_rd_pa;
+					} else {
+						resident_rd_pa = 0;
+					}
+					limit = size;
+				} else {
+					if (win_size < RESIDENT_RD_KERNEL_MIN + size + tail) {
+						fb_reply("FAIL", "too big for the window");
+						return;
+					}
+					resident_rd_pa = win_base + ((win_size - size - tail) & ~0x1fffffULL);
+					dest = (uint8_t *)(uintptr_t)resident_rd_pa;
+					limit = size;
+				}
 			}
 			if (total == 0 || total > limit) {
 				fb_reply("FAIL", "bad size");
@@ -3806,13 +3887,33 @@ fb_command(char *cmd)
 				if (r <= 0) {
 					break;
 				}
-				memcpy(dest + got, usb_rx_buf, (size_t)r);
+				if (to_ramdisk && rd_chunk_count > 1) {
+					uint64_t left = (uint64_t)r, src_off = 0, pos = got;
+					for (uint32_t ci = 0; ci < rd_chunk_count && left > 0; ci++) {
+						if (pos >= rd_chunk_size[ci]) {
+							pos -= rd_chunk_size[ci];
+							continue;
+						}
+						uint64_t avail = rd_chunk_size[ci] - pos;
+						uint64_t copy = left < avail ? left : avail;
+						memcpy((uint8_t *)(uintptr_t)(rd_chunk_pa[ci] + pos), usb_rx_buf + src_off, (size_t)copy);
+						src_off += copy;
+						left -= copy;
+						pos = 0;
+					}
+				} else {
+					memcpy(dest + got, usb_rx_buf, (size_t)r);
+				}
 				got += (uint64_t)r;
 			}
 			if (got == total) {
 				if (to_ramdisk) {
 					resident_rd_size = total;
-					print("resident image at pa %x size %x\n", resident_rd_pa, total);
+					if (rd_chunk_count > 1) {
+						print("resident image split into %d chunks, total size %x\n", (uint64_t)rd_chunk_count, total);
+					} else {
+						print("resident image at pa %x size %x\n", resident_rd_pa, total);
+					}
 				}
 				fb_reply("OKAY", "");
 			} else {

@@ -62,7 +62,7 @@ index a4d25040f38f..aad72993d139 100644
  kern_debug.o_INCFLAGS += -I$(SRCROOT)/osfmk
  
 diff --git a/bsd/conf/files b/bsd/conf/files
-index 44274016a4cf..cfbb194c8405 100644
+index 44274016a4cf..78fcb46fb575 100644
 --- a/bsd/conf/files
 +++ b/bsd/conf/files
 @@ -109,6 +109,40 @@ bsd/dev/munge.c 			optional config_requires_u32_munging
@@ -106,7 +106,7 @@ index 44274016a4cf..cfbb194c8405 100644
  bsd/dev/dev_perfmon.c optional config_perfmon
  
  bsd/libkern/crc32.c			standard
-@@ -155,6 +188,14 @@ bsd/miscfs/devfs/devfs_vfsops.c		optional devfs
+@@ -155,6 +189,14 @@ bsd/miscfs/devfs/devfs_vfsops.c		optional devfs
  bsd/miscfs/mockfs/mockfs_fsnode.c	optional mockfs
  bsd/miscfs/mockfs/mockfs_vfsops.c	optional mockfs
  bsd/miscfs/mockfs/mockfs_vnops.c	optional mockfs
@@ -121,7 +121,7 @@ index 44274016a4cf..cfbb194c8405 100644
  
  bsd/miscfs/routefs/routefs_ops.c	optional routefs
  
-@@ -361,6 +402,7 @@ bsd/security/audit/audit_syscalls.c		standard
+@@ -361,6 +403,7 @@ bsd/security/audit/audit_syscalls.c		standard
  bsd/security/audit/audit_worker.c		optional config_audit
  
  bsd/pthread/pthread_shims.c		standard
@@ -129,7 +129,7 @@ index 44274016a4cf..cfbb194c8405 100644
  bsd/pthread/pthread_priority.c		standard
  bsd/pthread/pthread_workqueue.c		standard
  
-@@ -383,6 +425,7 @@ bsd/kern/kern_debug.c			standard
+@@ -383,6 +426,7 @@ bsd/kern/kern_debug.c			standard
  bsd/kern/kern_symfile.c			standard
  bsd/kern/kern_descrip.c			standard
  bsd/kern/kern_guarded.c			standard
@@ -285,11 +285,20 @@ index 7fd9be1a5f38..0d035255b030 100644
  skip_syscall:
  #endif /* CONFIG_MACF */
 diff --git a/bsd/dev/memdev.c b/bsd/dev/memdev.c
-index 3e6bffa8c48e..43cffb98bdcc 100644
+index 3e6bffa8c48e..5d7ffad3e6fb 100644
 --- a/bsd/dev/memdev.c
 +++ b/bsd/dev/memdev.c
-@@ -159,7 +159,8 @@ static const struct cdevsw mdevcdevsw = {
+@@ -157,15 +157,25 @@ static const struct cdevsw mdevcdevsw = {
+ 	.d_type       = D_DISK,
+ };
  
++#define MD_MAX_CHUNKS   8
++
++struct mdev_chunk {
++	uint64_t        pa;             /* physical byte address (4K aligned) */
++	uint64_t        size;           /* byte length (4K aligned) */
++};
++
  struct mdev {
  	uint64_t        mdBase;         /* base page number (pages are assumed to be 4K). Multiply by 4096 to find actual address */
 -	uint32_t        mdSize;         /* size in pages (pages are assumed to be 4K). Multiply by 4096 to find actual size. */
@@ -298,15 +307,43 @@ index 3e6bffa8c48e..43cffb98bdcc 100644
  	int                     mdFlags;        /* flags */
  	int                     mdSecsize;      /* sector size */
  	int                     mdBDev;         /* Block device number */
-@@ -179,6 +180,7 @@ int mdevCMajor = -1;
+ 	int                     mdCDev;         /* Character device number */
+ 	void *          mdbdevb;
+ 	void *          mdcdevb;
++	int                     mdNumChunks;    /* > 0 when backed by non-contiguous physical chunks */
++	struct mdev_chunk mdChunks[MD_MAX_CHUNKS];
+ } mdev[NB_MAX_MDEVICES];
+ 
+ /* mdFlags */
+@@ -178,10 +188,27 @@ int mdevCMajor = -1;
+ 
  static int      mdevioctl(dev_t dev, u_long cmd, caddr_t data, int flag, struct proc *p, int is_char);
  dev_t           mdevadd(int devid, uint64_t base, unsigned int size, int phys);
++dev_t           mdevadd_chunks(int devid, const uint64_t *pairs, int count);
  dev_t           mdevlookup(int devid);
 +int             mdevgetkernelrange(dev_t dev, vm_offset_t *base, uint64_t *size);
  void            mdevremoveall(void);
  int             mdevgetrange(int devid, uint64_t *base, uint64_t *size);
  
-@@ -250,7 +252,9 @@ mdevrw(dev_t dev, struct uio *uio, __unused int ioflag)
++static uint64_t
++mdev_chunk_pa(int devid, uint64_t off, uint64_t *avail)
++{
++	for (int i = 0; i < mdev[devid].mdNumChunks; i++) {
++		uint64_t csz = mdev[devid].mdChunks[i].size;
++		if (off < csz) {
++			*avail = csz - off;
++			return mdev[devid].mdChunks[i].pa + off;
++		}
++		off -= csz;
++	}
++	*avail = 0;
++	return 0;
++}
++
+ static  int
+ mdevclose(__unused dev_t dev, __unused int flags,
+     __unused int devtype, __unused struct proc *p)
+@@ -250,10 +277,33 @@ mdevrw(dev_t dev, struct uio *uio, __unused int ioflag)
  	if (uio->uio_offset > (mdev[devid].mdSize << 12)) {
  		count = 0;
  	} else {
@@ -316,8 +353,100 @@ index 3e6bffa8c48e..43cffb98bdcc 100644
 +		count = (uint64_t)uio_resid(uio) < room ? (int)uio_resid(uio) : (int)(room > INT_MAX ? INT_MAX : room);
  	}
  
- 	status = uiomove64(mdata, count, uio);     /* Move the data */
-@@ -455,8 +459,8 @@ mdevioctl(dev_t dev, u_long cmd, caddr_t data, __unused int flag,
+-	status = uiomove64(mdata, count, uio);     /* Move the data */
++	if (mdev[devid].mdNumChunks > 0) {
++		uint64_t off = (uint64_t)uio->uio_offset;
++		int rem = count;
++		status = 0;
++		while (rem > 0) {
++			uint64_t avail = 0;
++			uint64_t pa = mdev_chunk_pa(devid, off, &avail);
++			int step;
++			if (avail == 0) {
++				break;
++			}
++			step = (uint64_t)rem < avail ? rem : (int)(avail > INT_MAX ? INT_MAX : avail);
++			status = uiomove64(pa, step, uio);
++			if (status != 0) {
++				break;
++			}
++			off += (uint64_t)step;
++			rem -= step;
++		}
++	} else {
++		status = uiomove64(mdata, count, uio);     /* Move the data */
++	}
+ 	uio->uio_segflg = saveflag;                                                     /* Restore the flag */
+ 
+ 	return status;
+@@ -307,7 +357,32 @@ mdevstrategy(struct buf *bp)
+ 	fvaddr = (mdev[devid].mdBase << 12) + blkoff;           /* Point to offset into ram disk */
+ 
+ 	if (buf_flags(bp) & B_READ) {                                   /* Is this a read? */
+-		if (!(mdev[devid].mdFlags & mdPhys)) {                   /* Physical mapped disk? */
++		if (mdev[devid].mdNumChunks > 0) {
++			uint64_t cur_off = (uint64_t)blkoff;
++			left = buf_count(bp);
++			while (left) {
++				uint64_t avail = 0;
++				addr64_t cpa = mdev_chunk_pa(devid, cur_off, &avail);
++				if (avail == 0) {
++					break;
++				}
++				lop = min((4096 - (vaddr & 4095)), (4096 - (cpa & 4095)));
++				csize = min(lop, left);
++				if ((uint64_t)csize > avail) {
++					csize = (unsigned int)avail;
++				}
++				pp = pmap_find_phys(kernel_pmap, (addr64_t)((uintptr_t)vaddr));
++				if (!pp) {
++					panic("mdevstrategy: sink address %016llX not mapped", (addr64_t)((uintptr_t)vaddr));
++				}
++				paddr = (addr64_t)(((addr64_t)pp << 12) | (addr64_t)(vaddr & 4095));
++				bcopy_phys(cpa, paddr, csize);
++				mapping_set_mod((ppnum_t)(paddr >> 12));
++				left -= csize;
++				vaddr += csize;
++				cur_off += csize;
++			}
++		} else if (!(mdev[devid].mdFlags & mdPhys)) {                   /* Physical mapped disk? */
+ 			bcopy((void *)((uintptr_t)fvaddr),
+ 			    (void *)vaddr, (size_t)buf_count(bp));      /* This is virtual, just get the data */
+ 		} else {
+@@ -330,7 +405,31 @@ mdevstrategy(struct buf *bp)
+ 			}
+ 		}
+ 	} else {                                                                                        /* This is a write */
+-		if (!(mdev[devid].mdFlags & mdPhys)) {                   /* Physical mapped disk? */
++		if (mdev[devid].mdNumChunks > 0) {
++			uint64_t cur_off = (uint64_t)blkoff;
++			left = buf_count(bp);
++			while (left) {
++				uint64_t avail = 0;
++				addr64_t cpa = mdev_chunk_pa(devid, cur_off, &avail);
++				if (avail == 0) {
++					break;
++				}
++				lop = min((4096 - (vaddr & 4095)), (4096 - (cpa & 4095)));
++				csize = min(lop, left);
++				if ((uint64_t)csize > avail) {
++					csize = (unsigned int)avail;
++				}
++				pp = pmap_find_phys(kernel_pmap, (addr64_t)((uintptr_t)vaddr));
++				if (!pp) {
++					panic("mdevstrategy: source address %016llX not mapped", (addr64_t)((uintptr_t)vaddr));
++				}
++				paddr = (addr64_t)(((addr64_t)pp << 12) | (addr64_t)(vaddr & 4095));
++				bcopy_phys(paddr, cpa, csize);
++				left -= csize;
++				vaddr += csize;
++				cur_off += csize;
++			}
++		} else if (!(mdev[devid].mdFlags & mdPhys)) {                   /* Physical mapped disk? */
+ 			bcopy((void *)vaddr, (void *)((uintptr_t)fvaddr),
+ 			    (size_t)buf_count(bp));             /* This is virtual, just put the data */
+ 		} else {
+@@ -455,8 +554,8 @@ mdevioctl(dev_t dev, u_long cmd, caddr_t data, __unused int flag,
  		}
  		memdev_info->mi_mdev = TRUE;
  		memdev_info->mi_phys = (mdev[devid].mdFlags & mdPhys) ? TRUE : FALSE;
@@ -328,7 +457,41 @@ index 3e6bffa8c48e..43cffb98bdcc 100644
  		break;
  
  	default:
-@@ -725,6 +729,26 @@ mdevlookup(int devid)
+@@ -713,6 +812,33 @@ mdevadd(int devid, uint64_t base, unsigned int size, int phys)
+ }
+ 
+ 
++dev_t
++mdevadd_chunks(int devid, const uint64_t *pairs, int count)
++{
++	uint64_t total_pages = 0;
++	dev_t dev;
++
++	if (count <= 0 || count > MD_MAX_CHUNKS) {
++		panic("mdevadd_chunks: bad chunk count %d", count);
++	}
++	for (int i = 0; i < count; i++) {
++		total_pages += pairs[i * 2 + 1] >> 12;
++	}
++	dev = mdevadd(devid, pairs[0] >> 12, (unsigned int)total_pages, 1);
++	if (dev == (dev_t)-1) {
++		return dev;
++	}
++	int slot = minor(dev);
++	mdev[slot].mdNumChunks = count;
++	for (int i = 0; i < count; i++) {
++		mdev[slot].mdChunks[i].pa = pairs[i * 2];
++		mdev[slot].mdChunks[i].size = pairs[i * 2 + 1];
++		printf("  md%d chunk %d: pa %016llX size %016llX\n",
++		    slot, i, pairs[i * 2], pairs[i * 2 + 1]);
++	}
++	return dev;
++}
++
+ dev_t
+ mdevlookup(int devid)
+ {
+@@ -725,6 +851,26 @@ mdevlookup(int devid)
  	return mdev[devid].mdBDev;                                                      /* Return the device number */
  }
  
@@ -1683,7 +1846,7 @@ index 2b14eda8f68f..09337bad5b01 100644
 +#endif
      ")";
 diff --git a/iokit/bsddev/IOKitBSDInit.cpp b/iokit/bsddev/IOKitBSDInit.cpp
-index 5219fb0d9ed6..29978e9cff43 100644
+index 5219fb0d9ed6..64368d763a9a 100644
 --- a/iokit/bsddev/IOKitBSDInit.cpp
 +++ b/iokit/bsddev/IOKitBSDInit.cpp
 @@ -683,7 +683,14 @@ IOFindBSDRoot( char * rootName, unsigned int rootNameSize,
@@ -1702,10 +1865,39 @@ index 5219fb0d9ed6..29978e9cff43 100644
  		OSSafeReleaseNULL(service);
  	} else {
  		IOLog("!BSD\n");
-@@ -762,6 +769,17 @@ IOFindBSDRoot( char * rootName, unsigned int rootNameSize,
+@@ -750,17 +757,37 @@ IOFindBSDRoot( char * rootName, unsigned int rootNameSize,
+ 	if (!didRam) {                                                                                           /* Have we already build this ram disk? */
+ 		didRam = 1;                                                                                             /* Remember we did this */
+ 		if ((regEntry = IORegistryEntry::fromPath( "/chosen/memory-map", gIODTPlane ))) {        /* Find the map node */
+-			data = (OSData *)regEntry->getProperty("RAMDisk");      /* Find the ram disk, if there */
+-			if (data) {                                                                                      /* We found one */
+-				uintptr_t *ramdParms;
+-				ramdParms = (uintptr_t *)data->getBytesNoCopy();        /* Point to the ram disk base and size */
++			data = (OSData *)regEntry->getProperty("RAMDiskChunks");
++			if (data && data->getLength() >= 2 * sizeof(uint64_t) &&
++			    (data->getLength() % (2 * sizeof(uint64_t))) == 0) {
++				extern "C" dev_t mdevadd_chunks(int devid, const uint64_t *pairs, int count);
++				const uint64_t *pairs = (const uint64_t *)data->getBytesNoCopy();
++				int count = (int)(data->getLength() / (2 * sizeof(uint64_t)));
++				(void)mdevadd_chunks(-1, pairs, count);
++			} else {
++				data = (OSData *)regEntry->getProperty("RAMDisk");      /* Find the ram disk, if there */
++				if (data) {                                                                                      /* We found one */
++					uintptr_t *ramdParms;
++					ramdParms = (uintptr_t *)data->getBytesNoCopy();        /* Point to the ram disk base and size */
+ #if __LP64__
+ #define MAX_PHYS_RAM    (((uint64_t)UINT_MAX) << 12)
+-				if (ramdParms[1] > MAX_PHYS_RAM) {
+-					panic("ramdisk params");
+-				}
++					if (ramdParms[1] > MAX_PHYS_RAM) {
++						panic("ramdisk params");
++					}
  #endif /* __LP64__ */
- 				(void)mdevadd(-1, ml_static_ptovirt(ramdParms[0]) >> 12, (unsigned int) (ramdParms[1] >> 12), 0);        /* Initialize it and pass back the device number */
- 			}
+-				(void)mdevadd(-1, ml_static_ptovirt(ramdParms[0]) >> 12, (unsigned int) (ramdParms[1] >> 12), 0);        /* Initialize it and pass back the device number */
++					(void)mdevadd(-1, ml_static_ptovirt(ramdParms[0]) >> 12, (unsigned int) (ramdParms[1] >> 12), 0);        /* Initialize it and pass back the device number */
++				}
++			}
 +			/*
 +			 * A second image the loader may have left in memory (it becomes
 +			 * /dev/md1): a volume for user space to mount, never the root.
@@ -1716,10 +1908,9 @@ index 5219fb0d9ed6..29978e9cff43 100644
 +				if (ramdParms[1] <= (((uint64_t)UINT_MAX) << 12)) {
 +					(void)mdevadd(-1, ml_static_ptovirt(ramdParms[0]) >> 12, (unsigned int) (ramdParms[1] >> 12), 0);
 +				}
-+			}
+ 			}
  			regEntry->release();                                                            /* Toss the entry */
  		}
- 	}
 diff --git a/iokit/conf/files b/iokit/conf/files
 index 5fb0a52062e0..6c430c2b23c7 100644
 --- a/iokit/conf/files

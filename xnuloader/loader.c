@@ -3050,14 +3050,22 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
 	}
 
 	/* --- boot_args ------------------------------------------------------ */
+	uint64_t xnu_mem_size = win_size;
+	if (rd_chunk_count > 1) {
+		uint64_t last_pa = rd_chunk_pa[rd_chunk_count - 1];
+		if (last_pa >= phys_base && last_pa < phys_base + win_size) {
+			xnu_mem_size = last_pa - phys_base;
+		}
+		print("xnu memSize clamped to %x (%d MB) below split md0 tail\n", xnu_mem_size, xnu_mem_size >> 20);
+	}
 	struct boot_args *ba = (struct boot_args *)ba_pa;
 	memset(ba, 0, sizeof(*ba));
 	ba->revision = 2;
 	ba->version = 2;
 	ba->virtBase = KERNEL_VIRT_BASE;
 	ba->physBase = phys_base;
-	ba->memSize = win_size;
-	ba->memSizeActual = win_size;
+	ba->memSize = xnu_mem_size;
+	ba->memSizeActual = xnu_mem_size;
 	ba->topOfKernelData = top;
 	/* any display the firmware has set up: the phone's panel, or QEMU's ramfb */
 	if (SCREEN.base != 0) {
@@ -3179,7 +3187,7 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
 	dt_begin(&w, "chosen");
 	dt_prop(&w, "random-seed", seed, sizeof(seed));
 	dt_prop_u64(&w, "dram-base", phys_base);
-	dt_prop_u64(&w, "dram-size", win_size);
+	dt_prop_u64(&w, "dram-size", xnu_mem_size);
 	dt_prop_u32(&w, "debug-enabled", 1);
 	/* what MobileGestalt answers "main screen scale" from: 3 device pixels per point */
 	dt_prop_u32(&w, "display-scale", 3);
@@ -3437,6 +3445,9 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
 		uint64_t sp_now = (uint64_t)(uintptr_t)__builtin_frame_address(0);
 		clean_dcache(sp_now - 0x2000, sp_now + 0x2000);
 		flush_dcache(phys_base, top);
+		for (uint32_t ci = 0; ci < rd_chunk_count; ci++) {
+			clean_dcache(rd_chunk_pa[ci], rd_chunk_pa[ci] + rd_chunk_size[ci]);
+		}
 		if (checkpoint == CHECKPOINT_SELFTEST) {
 			/* Do not enter the kernel at all: exercise only the return path. */
 			jump_to_kernel((uint64_t)(uintptr_t)&loader_return_stub, 0);
@@ -3815,7 +3826,7 @@ fb_command(char *cmd)
 				 * On 4 GB phones (citrus), a 2.3 GiB system image inside the main window
 				 * leaves < 150 MB for XNU + iOS (Jetsam kills backboardd). When single-block
 				 * placement would leave less than 1 GiB free, spill the front of the image
-				 * into extra >= 64 MB free UEFI regions and keep only the remainder at the top
+				 * into extra >= 256 MB free UEFI regions and keep only the remainder at the top
 				 * of the main window.
 				 */
 				if (win_size < size + tail + 0x40000000ULL) {
@@ -3830,7 +3841,7 @@ fb_command(char *cmd)
 							uint64_t b = d->phys_start;
 							uint64_t s = d->pages << 12;
 
-							if (d->type != EfiConventionalMemory || s < 0x4000000ULL) {
+							if (d->type != EfiConventionalMemory || s < 0x10000000ULL || b < 0x80000000ULL) {
 								continue;
 							}
 							if (b < win_base + win_size && b + s > win_base) {

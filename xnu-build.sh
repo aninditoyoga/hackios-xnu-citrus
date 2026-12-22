@@ -22,7 +22,7 @@ fi
 # passes. Its UBSAN minimal runtime has no object to link on Linux, so the checks are off here. BCM2837 is not a
 # machine config of that tree; CITRUS is this port's.
 MAKE_IOS27=
-if [ -d "$XNU_SRC/makedefs" ]; then
+if [ -f "$XNU_SRC/pexpert/pexpert/arm64/CITRUS.h" ]; then
 	[ -d "$XNUDEPS/fakeroot-12377" ] || {
 		echo "xnu-build: xnu-deps/fakeroot-12377 (firehose headers and library) is missing; see xnu/lines/ios27/files/PORTING.md" >&2
 		exit 1

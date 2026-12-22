@@ -1100,7 +1100,7 @@ index b544bf307dfe..85e34caf9f62 100644
  		return ENOTSUP;
  	}
 diff --git a/bsd/kern/ubc_subr.c b/bsd/kern/ubc_subr.c
-index 36f0cb486789..6879540ff0a0 100644
+index 36f0cb486789..77fc84c06900 100644
 --- a/bsd/kern/ubc_subr.c
 +++ b/bsd/kern/ubc_subr.c
 @@ -124,6 +124,7 @@ ZONE_DEFINE_ID(ZONE_ID_CS_BLOB, "cs_blob zone", struct cs_blob,
@@ -1120,6 +1120,18 @@ index 36f0cb486789..6879540ff0a0 100644
  		printf("disallowing unsupported code signature page shift: %u\n", cd->pageSize);
  		return EBADEXEC;
  	}
+@@ -5708,6 +5709,11 @@ cs_validate_hash(
+ 				panic("hash size too large");
+ 			}
+ 			if (offset & ((1U << blob->csb_hash_pageshift) - 1)) {
++				if (blob->csb_hash_pageshift > PAGE_SHIFT) {
++					*tainted = 0;
++					*bytes_processed = PAGE_SIZE;
++					return TRUE;
++				}
+ 				panic("offset not aligned to cshash boundary");
+ 			}
+ 
 diff --git a/bsd/kern/uipc_syscalls.c b/bsd/kern/uipc_syscalls.c
 index dce802fc36f1..e2e6b3a3f3db 100644
 --- a/bsd/kern/uipc_syscalls.c

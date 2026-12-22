@@ -1846,10 +1846,18 @@ index 2b14eda8f68f..09337bad5b01 100644
 +#endif
      ")";
 diff --git a/iokit/bsddev/IOKitBSDInit.cpp b/iokit/bsddev/IOKitBSDInit.cpp
-index 5219fb0d9ed6..64368d763a9a 100644
+index 5219fb0d9ed6..589289ba8bab 100644
 --- a/iokit/bsddev/IOKitBSDInit.cpp
 +++ b/iokit/bsddev/IOKitBSDInit.cpp
-@@ -683,7 +683,14 @@ IOFindBSDRoot( char * rootName, unsigned int rootNameSize,
+@@ -61,6 +61,7 @@ extern "C" {
+ #endif
+ 
+ extern dev_t mdevadd(int devid, uint64_t base, unsigned int size, int phys);
++extern dev_t mdevadd_chunks(int devid, const uint64_t *pairs, int count);
+ extern dev_t mdevlookup(int devid);
+ extern void mdevremoveall(void);
+ extern int mdevgetrange(int devid, uint64_t *base, uint64_t *size);
+@@ -683,7 +684,14 @@ IOFindBSDRoot( char * rootName, unsigned int rootNameSize,
  	assert(matching);
  	matching->setObject(gIOResourceMatchedKey, gIOBSDKey);
  
@@ -1865,7 +1873,7 @@ index 5219fb0d9ed6..64368d763a9a 100644
  		OSSafeReleaseNULL(service);
  	} else {
  		IOLog("!BSD\n");
-@@ -750,17 +757,37 @@ IOFindBSDRoot( char * rootName, unsigned int rootNameSize,
+@@ -750,17 +758,36 @@ IOFindBSDRoot( char * rootName, unsigned int rootNameSize,
  	if (!didRam) {                                                                                           /* Have we already build this ram disk? */
  		didRam = 1;                                                                                             /* Remember we did this */
  		if ((regEntry = IORegistryEntry::fromPath( "/chosen/memory-map", gIODTPlane ))) {        /* Find the map node */
@@ -1876,7 +1884,6 @@ index 5219fb0d9ed6..64368d763a9a 100644
 +			data = (OSData *)regEntry->getProperty("RAMDiskChunks");
 +			if (data && data->getLength() >= 2 * sizeof(uint64_t) &&
 +			    (data->getLength() % (2 * sizeof(uint64_t))) == 0) {
-+				extern "C" dev_t mdevadd_chunks(int devid, const uint64_t *pairs, int count);
 +				const uint64_t *pairs = (const uint64_t *)data->getBytesNoCopy();
 +				int count = (int)(data->getLength() / (2 * sizeof(uint64_t)));
 +				(void)mdevadd_chunks(-1, pairs, count);

@@ -272,7 +272,7 @@ index d3ec6f6693d6..c68c863259fb 100644
  #include <pexpert/arm64/board_config.h>
  #endif
  #endif
-+#if defined(ARM64_BOARD_CONFIG_VAYU)
++#if defined(ARM64_BOARD_CONFIG_VAYU) || defined(ARM64_BOARD_CONFIG_CITRUS)
 +#include <sys/vayu_12377_abi.h>
 +#endif
  #include <kern/thread.h>
@@ -282,7 +282,7 @@ index d3ec6f6693d6..c68c863259fb 100644
  	bsd_init_kprintf("calling inittodr\n");
  	inittodr(0);
  
-+#if defined(ARM64_BOARD_CONFIG_VAYU)
++#if defined(ARM64_BOARD_CONFIG_VAYU) || defined(ARM64_BOARD_CONFIG_CITRUS)
 +	/* VAYU: the block devices a root can be on (sys/vayu_12377_abi.h) */
 +	vayu_hooks_run(VAYU_PHASE_BEFORE_ROOT);
 +#endif
@@ -295,7 +295,7 @@ index d3ec6f6693d6..c68c863259fb 100644
  #if !defined(ARM64_BOARD_CONFIG_A5XELTE) && !defined(ARM64_BOARD_CONFIG_SWEET)
  		hakios_version_init();         /* Scion: kern.hakios.version, and the version in the boot log */
 +#endif
-+#if defined(ARM64_BOARD_CONFIG_VAYU)
++#if defined(ARM64_BOARD_CONFIG_VAYU) || defined(ARM64_BOARD_CONFIG_CITRUS)
 +		/* VAYU: the drivers that need /dev (sys/vayu_12377_abi.h) */
 +		vayu_hooks_run(VAYU_PHASE_AFTER_DEVFS);
  #endif
@@ -6673,6 +6673,24 @@ index b80404cb60e2..76b1d0267a80 100644
  		return 0; // C++11 does not support void-returning constexpr functions
  	}
  #else
+diff --git a/makedefs/MakeInc.cmd b/makedefs/MakeInc.cmd
+index 1dc1e7b1c794..534b7ce3b4e6 100644
+--- a/makedefs/MakeInc.cmd
++++ b/makedefs/MakeInc.cmd
+@@ -102,11 +102,11 @@
+ ifeq ($(VERBOSE),YES)
+ 	_v =
+ 	_vstdout =
+ 	_vstderr =
+-	XCRUN = /usr/bin/xcrun -verbose
++	XCRUN = xcrun -verbose
+ else
+ 	_v = @
+ 	_vstdout = > /dev/null
+ 	_vstderr = 2> /dev/null
+-	XCRUN = /usr/bin/xcrun
++	XCRUN = xcrun
+ endif
 diff --git a/makedefs/MakeInc.def b/makedefs/MakeInc.def
 index 071fad12dad3..04501c80a16c 100644
 --- a/makedefs/MakeInc.def

@@ -1,0 +1,13 @@
+# The builds run from WSL against this worktree: with core.autocrlf=true a checkout would give every shell
+# script a \r shebang (bash: cannot execute) and git apply would choke on the patches, so these stay LF
+# whatever the checkout settings say.
+*.sh    text eol=lf
+*.patch text eol=lf
+# the shims in xnu-deps/host/bin have no extension (the folder also holds ELF binaries, left alone)
+/xnu-deps/host/bin/codesign text eol=lf
+/xnu-deps/host/bin/iig      text eol=lf
+/xnu-deps/host/bin/install  text eol=lf
+/xnu-deps/host/bin/plutil   text eol=lf
+/xnu-deps/host/bin/sw_vers  text eol=lf
+/xnu-deps/host/bin/xcrun    text eol=lf
+/xnu-deps/host/bin/xnu-clang text eol=lf

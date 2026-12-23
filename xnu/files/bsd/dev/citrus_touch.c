@@ -1176,10 +1176,19 @@ novatek_probe(bool verbose)
 					/* vendor BOOT_UPDATE: SRAM host-download, not NOR flash boot.
 					 * Keep SPI mode 0 (geni_spi_init would force mode 1 and kill writes).
 					 * Bump clock only via the divider — never re-init the engine. */
-					geni_spi_hz(8000000);
-					geni_spi_mode(0);
-					printf("citrus-touch: Novatek SPI mode %u for host-download\n",
-					    (unsigned)(rd(SPI_CPHA) | (rd(SPI_CPOL) << 1)));
+					{
+						uint32_t nvt_hz = 8000000;
+
+						if (PE_parse_boot_argn("nvt_spi_hz", &nvt_hz, sizeof(nvt_hz))) {
+							if (nvt_hz < 100000 || nvt_hz > 20000000) {
+								nvt_hz = 8000000;
+							}
+						}
+						geni_spi_hz(nvt_hz);
+						geni_spi_mode(0);
+						printf("citrus-touch: Novatek SPI mode %u at %u Hz for host-download\n",
+						    (unsigned)(rd(SPI_CPHA) | (rd(SPI_CPOL) << 1)), nvt_hz);
+					}
 					if (nvt_host_download(citrus_nvt_fw_tianma, CITRUS_NVT_FW_TIANMA_LENGTH,
 					    "tianma")) {
 						nvt_fw_blob = citrus_nvt_fw_tianma;

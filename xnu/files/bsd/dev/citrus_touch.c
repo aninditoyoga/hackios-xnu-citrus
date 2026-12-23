@@ -348,7 +348,7 @@ geni_spi_init(uint32_t hz)
 	wr(SPI_CPOL, 0);
 	wr(SPI_DEMUX_OUTPUT_INV, 0);
 	wr(SPI_TRANS_CFG, rd(SPI_TRANS_CFG) & ~2u);
-	wr(SPI_DELAY_COUNTERS, 0);
+	wr(SPI_DELAY_COUNTERS, 0xc8u << 10);   /* DT novatek@1: spi-cs-clk-delay = <0xc8> */
 	wr(GENI_TX_PACKING_CFG0, 0x0007f8fe);
 	wr(GENI_TX_PACKING_CFG1, 0x000ffefe);
 	wr(GENI_RX_PACKING_CFG0, 0x0007f8fe);
@@ -487,6 +487,7 @@ cs_low(void)
 {
 	if (gpio_cs) {
 		gpio_set(PIN_CS, false);
+		sleep_us(25);           /* DT spi-cs-clk-delay = 200 cycles at 8 MHz */
 	}
 }
 
@@ -550,9 +551,9 @@ static uint32_t touch_max_x = 1080, touch_max_y = 2340;   /* panel pixels; Novat
 static void
 geni_spi_mode(unsigned mode)
 {
-	/* SPI mode: bit0 = CPHA, bit1 = CPOL */
+	/* SPI mode: bit0 = CPHA (BIT(0)), bit1 = CPOL (BIT(2) on QUPv3 GENI) */
 	wr(SPI_CPHA, mode & 1);
-	wr(SPI_CPOL, (mode >> 1) & 1);
+	wr(SPI_CPOL, ((mode >> 1) & 1) << 2);
 }
 
 static void

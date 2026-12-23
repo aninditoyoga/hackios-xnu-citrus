@@ -862,7 +862,7 @@ nvt_bootloader_reset(void)
 #define NVT_EVENT_MAP_FWINFO    0x78
 #define NVT_RESET_STATE_INIT    0xA0
 #define NVT_RESET_STATE_MAX     0xAF
-#define NVT_FW_CHUNK            4096
+#define NVT_FW_CHUNK            64
 #define NVT_BIN_MAP_MAX         32
 
 struct nvt_bin_map {

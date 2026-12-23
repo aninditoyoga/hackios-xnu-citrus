@@ -1302,8 +1302,37 @@ novatek_probe(bool verbose)
 					}
 					geni_spi_hz(nvt_spi_hz);
 					geni_spi_mode(0);
-					printf("citrus-touch: Novatek SPI mode %u at %u Hz for host-download\n",
-					    (unsigned)(rd(SPI_CPHA) | (rd(SPI_CPOL) << 1)), nvt_spi_hz);
+					printf("citrus-touch: Novatek SPI mode %u at %u Hz for host-download (cs=%s cpha=%u cpol=%u)\n",
+					    (unsigned)(rd(SPI_CPHA) | (rd(SPI_CPOL) << 1)), nvt_spi_hz,
+					    gpio_cs ? "gpio" : "hw", (unsigned)rd(SPI_CPHA), (unsigned)rd(SPI_CPOL));
+					{
+						uint8_t rb[3], okw1, okw2, okr1, okr2;
+
+						memset(rb, 0, sizeof(rb));
+						okw1 = nvt_write_addr(0x3F100, 0xAB);
+						rb[0] = (uint8_t)(0x3F100 & 0x7f);
+						okr1 = nvt_read(rb, 2);
+						printf("citrus-touch: Novatek rw-test 0x3f100: wrote 0xab (ok=%u) got %#x (ok=%u)\n",
+						    okw1, rb[1], okr1);
+						memset(rb, 0, sizeof(rb));
+						okw2 = nvt_write_addr(0x3F100, 0x55);
+						rb[0] = (uint8_t)(0x3F100 & 0x7f);
+						okr2 = nvt_read(rb, 2);
+						printf("citrus-touch: Novatek rw-test 0x3f100: wrote 0x55 (ok=%u) got %#x (ok=%u)\n",
+						    okw2, rb[1], okr2);
+						/* Also test reading 0x3F004 without resetting */
+						{
+							uint8_t idr[7];
+							memset(idr, 0, sizeof(idr));
+							if (nvt_set_page(NVT_CHIP_VER_TRIM)) {
+								idr[0] = (uint8_t)(NVT_CHIP_VER_TRIM & 0x7f);
+								if (nvt_read(idr, sizeof(idr))) {
+									printf("citrus-touch: Novatek rw-test trim 0x3f004: %02x %02x %02x %02x %02x %02x\n",
+									    idr[1], idr[2], idr[3], idr[4], idr[5], idr[6]);
+								}
+							}
+						}
+					}
 					{
 						uint32_t fw_sel = 99;
 						struct {

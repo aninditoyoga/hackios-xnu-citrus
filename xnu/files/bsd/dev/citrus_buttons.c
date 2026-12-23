@@ -144,7 +144,6 @@ struct peripheral {
 };
 static struct peripheral pon = { .name = "the PM6125's power-on block", .id = 0x008 };          /* registers 0x0800 of slave 0 */
 static struct peripheral pin = { .name = "GPIO5 of the PM6125", .id = 0x0c5 };                 /* registers 0xc500 of slave 0 */
-static struct peripheral lcdb = { .name = "the PMI632's LCDB bias block", .id = 0x3ec };       /* registers 0xec00 of slave 3 */
 
 /* How the reads have gone: said once a minute. */
 static struct {
@@ -471,7 +470,6 @@ buttons_thread(void *parameter, __unused wait_result_t result)
 	printf("buttons: step 2: look through the arbiter's table for the channels of the two peripherals\n");
 	find_channel(&pon, channels);
 	find_channel(&pin, channels);
-	find_channel(&lcdb, channels);
 	if (steps < 3) {
 		goto out;
 	}
@@ -479,28 +477,6 @@ buttons_thread(void *parameter, __unused wait_result_t result)
 	printf("buttons: step 3: the first transfers on the SPMI bus\n");
 	pon_known = identify(&pon, PON_TYPE, 0x00, 0xff);
 	pin_known = identify(&pin, GPIO_TYPE, GPIO_SUBTYPE_LV, GPIO_SUBTYPE_MV_VIN3);
-	if (lcdb.found) {
-		uint8_t sts[4] = { 0 }, rt = 0, ctl[2] = { 0 }, bst = 0, ldo = 0, ncp = 0;
-
-		if (!spmi_read(&lcdb, 0x08, sts, 4) &&
-		    !spmi_read(&lcdb, 0x10, &rt, 1) &&
-		    !spmi_read(&lcdb, 0x45, ctl, 2) &&
-		    !spmi_read(&lcdb, 0x41, &bst, 1) &&
-		    !spmi_read(&lcdb, 0x71, &ldo, 1) &&
-		    !spmi_read(&lcdb, 0x81, &ncp, 1)) {
-			uint8_t lv = ldo & 0x1f, nv = ncp & 0x1f;
-			uint32_t bst_mv = 4700u + (uint32_t)(bst & 0x3f) * 25u;
-			uint32_t ldo_mv = lv < 0x0a ? 4000u + (uint32_t)lv * 100u : 4950u + (uint32_t)(lv - 0x0a) * 50u;
-			uint32_t ncp_mv = nv < 0x0a ? 4000u + (uint32_t)nv * 100u : 4950u + (uint32_t)(nv - 0x0a) * 50u;
-
-			printf("buttons: LCDB rdy=%u en=%u hwen=%u sts=%02x %02x %02x %02x (ldo_ok=%u ncp_ok=%u) rt=%02x\n",
-			    (ctl[0] >> 7) & 1, (ctl[1] >> 7) & 1, (ctl[1] >> 6) & 1,
-			    sts[0], sts[1], sts[2], sts[3],
-			    (sts[2] >> 7) & 1, (sts[3] >> 7) & 1, rt);
-			printf("buttons: LCDB BST=%u mV (raw=%#x), LDO=+%u mV (raw=%#x), NCP=-%u mV (raw=%#x)\n",
-			    bst_mv, bst, ldo_mv, ldo, ncp_mv, ncp);
-		}
-	}
 	if (steps < 4) {
 		goto out;
 	}

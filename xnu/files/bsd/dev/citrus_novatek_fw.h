@@ -4,6 +4,7 @@
 
 #define CITRUS_NVT_FW_TIANMA_LENGTH 118784
 #define CITRUS_NVT_FW_TRULY_LENGTH 118784
+#define CITRUS_NVT_FW_DUMP_LENGTH 118784
 
 static const unsigned char citrus_nvt_fw_tianma[118784] = {
 	0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xcf, 0xeb, 0x00, 0x00,

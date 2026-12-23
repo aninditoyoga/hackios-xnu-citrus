@@ -1091,6 +1091,14 @@ nvt_host_download(const uint8_t *fw, uint32_t fwsize, const char *name)
 	    name, need, partition);
 
 	for (int attempt = 0; attempt < 3; attempt++) {
+		if (attempt > 0) {
+			gpio_output(PIN_RESET, false, PULL_NONE, 8);
+			sleep_ms(5);
+			nvt_write_addr(NVT_ENG_RST_ADDR, 0x5A);
+			sleep_ms(1);
+			gpio_set(PIN_RESET, true);
+			sleep_ms(10);
+		}
 		nvt_bootloader_reset();
 		if (!nvt_write_firmware(fw, fwsize, map, partition)) {
 			continue;
@@ -1187,19 +1195,38 @@ novatek_probe(bool verbose)
 					geni_spi_mode(0);
 					printf("citrus-touch: Novatek SPI mode %u at %u Hz for host-download\n",
 					    (unsigned)(rd(SPI_CPHA) | (rd(SPI_CPOL) << 1)), nvt_spi_hz);
-					if (nvt_host_download(citrus_nvt_fw_tianma, CITRUS_NVT_FW_TIANMA_LENGTH,
-					    "tianma")) {
-						nvt_fw_blob = citrus_nvt_fw_tianma;
-						nvt_fw_len = CITRUS_NVT_FW_TIANMA_LENGTH;
-						nvt_fw_name = "tianma";
-						return true;
-					}
-					if (nvt_host_download(citrus_nvt_fw_truly, CITRUS_NVT_FW_TRULY_LENGTH,
-					    "truly")) {
-						nvt_fw_blob = citrus_nvt_fw_truly;
-						nvt_fw_len = CITRUS_NVT_FW_TRULY_LENGTH;
-						nvt_fw_name = "truly";
-						return true;
+					{
+						uint32_t fw_sel = 99;
+						struct {
+							const uint8_t *blob;
+							uint32_t len;
+							const char *name;
+						} fws[3] = {
+							{ citrus_nvt_fw_tianma, CITRUS_NVT_FW_TIANMA_LENGTH, "tianma" },
+							{ citrus_nvt_fw_truly, CITRUS_NVT_FW_TRULY_LENGTH, "truly" },
+							{ citrus_nvt_fw_dump, CITRUS_NVT_FW_DUMP_LENGTH, "dump-v04" },
+						};
+
+						PE_parse_boot_argn("nvt_fw", &fw_sel, sizeof(fw_sel));
+						if (fw_sel < 3) {
+							if (nvt_host_download(fws[fw_sel].blob, fws[fw_sel].len,
+							    fws[fw_sel].name)) {
+								nvt_fw_blob = fws[fw_sel].blob;
+								nvt_fw_len = fws[fw_sel].len;
+								nvt_fw_name = fws[fw_sel].name;
+								return true;
+							}
+						} else {
+							for (unsigned f = 0; f < 3; f++) {
+								if (nvt_host_download(fws[f].blob, fws[f].len,
+								    fws[f].name)) {
+									nvt_fw_blob = fws[f].blob;
+									nvt_fw_len = fws[f].len;
+									nvt_fw_name = fws[f].name;
+									return true;
+								}
+							}
+						}
 					}
 					printf("citrus-touch: Novatek host-download failed\n");
 					return false;
@@ -1330,12 +1357,16 @@ nvt_redownload(const char *why)
 	if (fw == NULL) {
 		return false;
 	}
-	/* second recovery: swap tianma/truly — wrong BOM binary can idle-forever */
+	/* second recovery: cycle tianma -> truly -> dump-v04 */
 	if (nvt_recoveries >= 2) {
 		if (fw == citrus_nvt_fw_tianma) {
 			fw = citrus_nvt_fw_truly;
 			len = CITRUS_NVT_FW_TRULY_LENGTH;
 			name = "truly";
+		} else if (fw == citrus_nvt_fw_truly) {
+			fw = citrus_nvt_fw_dump;
+			len = CITRUS_NVT_FW_DUMP_LENGTH;
+			name = "dump-v04";
 		} else {
 			fw = citrus_nvt_fw_tianma;
 			len = CITRUS_NVT_FW_TIANMA_LENGTH;
@@ -1348,7 +1379,7 @@ nvt_redownload(const char *why)
 	sleep_ms(1);
 	gpio_set(PIN_RESET, true);
 	sleep_ms(10);
-	geni_spi_hz(8000000);
+	geni_spi_hz(nvt_spi_hz);
 	geni_spi_mode(0);
 	if (!nvt_host_download(fw, len, name)) {
 		printf("citrus-touch: Novatek recovery download failed\n");

@@ -880,6 +880,9 @@ nvt_check_fw_reset_state(uint8_t want, int retries)
 {
 	uint8_t buf[8];
 
+	uint8_t prev = 0xfe;
+	unsigned logged = 0;
+
 	for (int i = 0; i < retries; i++) {
 		if (!nvt_set_page(nvt_event_buf | NVT_EVENT_MAP_RESET)) {
 			sleep_ms(10);
@@ -892,12 +895,14 @@ nvt_check_fw_reset_state(uint8_t want, int retries)
 			continue;
 		}
 		if (buf[1] >= want && buf[1] <= NVT_RESET_STATE_MAX) {
-			printf("citrus-touch: Novatek firmware reset state %#x (wanted %#x)\n", buf[1], want);
+			printf("citrus-touch: Novatek firmware reset state %#x (wanted %#x, i=%d)\n", buf[1], want, i);
 			return true;
 		}
-		if (i == 0 || i + 1 == retries) {
-			printf("citrus-touch: Novatek reset state %#x %#x %#x %#x %#x (wanted %#x+)\n",
-			    buf[1], buf[2], buf[3], buf[4], buf[5], want);
+		if (i == 0 || i + 1 == retries || (buf[1] != prev && logged < 12)) {
+			printf("citrus-touch: Novatek state[%d] %#x %#x %#x %#x %#x (wanted %#x+)\n",
+			    i, buf[1], buf[2], buf[3], buf[4], buf[5], want);
+			prev = buf[1];
+			logged++;
 		}
 		sleep_ms(10);
 	}
@@ -1089,6 +1094,8 @@ nvt_host_download(const uint8_t *fw, uint32_t fwsize, const char *name)
 	}
 	printf("citrus-touch: downloading Novatek %s firmware (%u bytes, %d parts)\n",
 	    name, need, partition);
+	printf("citrus-touch: Novatek ILM sram %#x size %#x crc %#x; DLM sram %#x size %#x crc %#x\n",
+	    map[0].sram_addr, map[0].size, map[0].crc, map[1].sram_addr, map[1].size, map[1].crc);
 
 	for (int attempt = 0; attempt < 3; attempt++) {
 		if (attempt > 0) {
@@ -1102,6 +1109,20 @@ nvt_host_download(const uint8_t *fw, uint32_t fwsize, const char *name)
 		nvt_bootloader_reset();
 		if (!nvt_write_firmware(fw, fwsize, map, partition)) {
 			continue;
+		}
+		{
+			uint8_t rb[9];
+
+			memset(rb, 0, sizeof(rb));
+			if (nvt_set_page(map[0].sram_addr)) {
+				rb[0] = (uint8_t)(map[0].sram_addr & 0x7f);
+				if (nvt_read(rb, sizeof(rb))) {
+					const uint8_t *ex = fw + map[0].bin_addr;
+					printf("citrus-touch: Novatek SRAM[0] want %02x %02x %02x %02x %02x %02x %02x %02x got %02x %02x %02x %02x %02x %02x %02x %02x\n",
+					    ex[0], ex[1], ex[2], ex[3], ex[4], ex[5], ex[6], ex[7],
+					    rb[1], rb[2], rb[3], rb[4], rb[5], rb[6], rb[7], rb[8]);
+				}
+			}
 		}
 		nvt_set_bld_crc_bank(NVT_ILM_DES_ADDR, map[0].sram_addr, NVT_ILM_LENGTH_ADDR,
 		    map[0].size, NVT_G_ILM_CHECKSUM_ADDR, map[0].crc);

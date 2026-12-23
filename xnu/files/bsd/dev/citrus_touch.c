@@ -1675,6 +1675,141 @@ use_engine_pins(void)
 	gpio_configure(PIN_INT, 0, PULL_UP, 8, false);         /* an input; the chip pulls it low for a report */
 }
 
+/* ---- temporary SPMI diagnostic: pmi632 qpnp-lcdb@ec00 (read-only) ------------------------------- */
+
+#define LCDB_ARB_CORE_PHYS      0x01c40000UL
+#define LCDB_ARB_CORE_SIZE      0x1100UL
+#define LCDB_ARB_CNFG_PHYS      0x01c0a000UL
+#define LCDB_ARB_CNFG_SIZE      0x26000UL
+#define LCDB_ARB_OBS_PHYS       0x03e00000UL
+#define LCDB_ARB_OBS_SIZE       0x10000UL
+#define LCDB_ARB_SYSTEM         0
+#define LCDB_ARB_VERSION_5      0x50000000u
+#define LCDB_ARB_VERSION_7      0x70000000u
+#define LCDB_ARB_CHANNEL(n)     (0x900 + 4 * (n))
+#define LCDB_ARB_OWNER(n)       (0x700 + 4 * (n))
+#define LCDB_ARB_MAX_CHANNELS   512
+#define LCDB_OBS_CMD            0x00
+#define LCDB_OBS_STATUS         0x08
+#define LCDB_OBS_DATA0          0x18
+#define LCDB_OBS_DATA1          0x1c
+#define LCDB_CMD_READ           (1u << 27)
+#define LCDB_STS_DONE           0x1
+#define LCDB_STS_FAILURE        0x2
+#define LCDB_STS_DENIED         0x4
+#define LCDB_STS_DROPPED        0x8
+#define LCDB_SPMI_ID            0x3ec           /* slave 3 (pmi632), peripheral 0xec (qpnp-lcdb@ec00) */
+
+static bool
+lcdb_spmi_read(vm_offset_t obs, uint16_t ch, uint8_t reg, uint8_t *out, uint32_t count)
+{
+	vm_offset_t base = obs + 0x10000UL * LCDB_ARB_SYSTEM + 0x80UL * ch;
+	uint64_t start = mach_absolute_time(), now, interval;
+	uint32_t status, data[2];
+
+	nanoseconds_to_absolutetime(2000 * (uint64_t)NSEC_PER_USEC, &interval);
+	redwood_spmi_lock();
+	wr(base + LCDB_OBS_CMD, LCDB_CMD_READ | (uint32_t)reg << 4 | (count - 1));
+	do {
+		status = rd(base + LCDB_OBS_STATUS);
+		now = mach_absolute_time();
+	} while (!(status & LCDB_STS_DONE) && now - start < interval);
+	data[0] = rd(base + LCDB_OBS_DATA0);
+	data[1] = count > 4 ? rd(base + LCDB_OBS_DATA1) : 0;
+	redwood_spmi_unlock();
+
+	if (!(status & LCDB_STS_DONE) || (status & (LCDB_STS_DENIED | LCDB_STS_FAILURE | LCDB_STS_DROPPED))) {
+		printf("citrus-touch: LCDB read reg %#x failed (status=%#x)\n", reg, status);
+		return false;
+	}
+	for (uint32_t i = 0; i < count; i++) {
+		out[i] = (uint8_t)(data[i / 4] >> (8 * (i % 4)));
+	}
+	return true;
+}
+
+static uint32_t
+lcdb_decode_ldo_ncp_mv(uint8_t raw)
+{
+	uint8_t v = raw & 0x1f;
+
+	if (v < 0x0a) {
+		return 4000u + (uint32_t)v * 100u;
+	}
+	return 4950u + (uint32_t)(v - 0x0a) * 50u;
+}
+
+static void
+citrus_dump_lcdb_spmi(void)
+{
+	static bool dumped = false;
+	vm_offset_t core, cnfg, obs;
+	uint32_t version, channels, owner = 0;
+	uint16_t ch = 0;
+	bool found = false;
+	uint8_t sts[4] = { 0 }, rt = 0, ctl[2] = { 0 }, bst = 0, ldo = 0, ncp = 0;
+
+	if (dumped) {
+		return;
+	}
+	dumped = true;
+	core = ml_io_map(LCDB_ARB_CORE_PHYS, LCDB_ARB_CORE_SIZE);
+	cnfg = ml_io_map(LCDB_ARB_CNFG_PHYS, LCDB_ARB_CNFG_SIZE);
+	obs = ml_io_map(LCDB_ARB_OBS_PHYS, LCDB_ARB_OBS_SIZE);
+	if (!core || !cnfg || !obs) {
+		printf("citrus-touch: LCDB SPMI map failed\n");
+		return;
+	}
+	version = rd(core + 0x000);
+	channels = rd(core + 0x004) & 0x7ff;
+	if (version < LCDB_ARB_VERSION_5 || version >= LCDB_ARB_VERSION_7) {
+		printf("citrus-touch: LCDB SPMI unsupported arb version %#x\n", version);
+		return;
+	}
+	if (channels == 0 || channels > LCDB_ARB_MAX_CHANNELS) {
+		channels = LCDB_ARB_MAX_CHANNELS;
+	}
+	for (uint32_t n = 0; n < channels; n++) {
+		uint32_t map = rd(core + LCDB_ARB_CHANNEL(n));
+
+		if (map == 0 || ((map >> 8) & 0xfff) != LCDB_SPMI_ID) {
+			continue;
+		}
+		uint32_t ow = rd(cnfg + LCDB_ARB_OWNER(n)) & 7;
+
+		if (!found || ow == LCDB_ARB_SYSTEM) {
+			found = true;
+			ch = (uint16_t)n;
+			owner = ow;
+		}
+	}
+	if (!found) {
+		printf("citrus-touch: SPMI arb %#x (%u ch): qpnp-lcdb@ec00 (0x3ec) not found\n",
+		    version, channels);
+		return;
+	}
+	printf("citrus-touch: SPMI arb %#x (%u ch): pmi632 qpnp-lcdb@ec00 ch=%u owner=%u\n",
+	    version, channels, ch, owner);
+	if (lcdb_spmi_read(obs, ch, 0x08, sts, 4) &&
+	    lcdb_spmi_read(obs, ch, 0x10, &rt, 1) &&
+	    lcdb_spmi_read(obs, ch, 0x45, ctl, 2)) {
+		printf("citrus-touch: LCDB rdy=%u en=%u hwen=%u sts=%02x %02x %02x %02x (ldo_ok=%u ncp_ok=%u) rt=%02x\n",
+		    (ctl[0] >> 7) & 1, (ctl[1] >> 7) & 1, (ctl[1] >> 6) & 1,
+		    sts[0], sts[1], sts[2], sts[3],
+		    (sts[2] >> 7) & 1, (sts[3] >> 7) & 1, rt);
+	}
+	if (lcdb_spmi_read(obs, ch, 0x41, &bst, 1) &&
+	    lcdb_spmi_read(obs, ch, 0x71, &ldo, 1) &&
+	    lcdb_spmi_read(obs, ch, 0x81, &ncp, 1)) {
+		uint32_t bst_mv = 4700u + (uint32_t)(bst & 0x3f) * 25u;
+		uint32_t ldo_mv = lcdb_decode_ldo_ncp_mv(ldo);
+		uint32_t ncp_mv = lcdb_decode_ldo_ncp_mv(ncp);
+
+		printf("citrus-touch: LCDB BST=%u mV (raw=%#x), LDO=+%u mV (raw=%#x), NCP=-%u mV (raw=%#x)\n",
+		    bst_mv, bst, ldo_mv, ldo, ncp_mv, ncp);
+	}
+}
+
 static bool
 bring_up(void)
 {
@@ -1728,6 +1863,7 @@ bring_up(void)
 	}
 	use_engine_pins();
 	show_gpio_state("pins set");
+	citrus_dump_lcdb_spmi();
 	touch_reset();
 	printf("citrus-touch: reset released; interrupt line %s\n", gpio_get(PIN_INT) ? "high" : "LOW");
 	if (steps < 5) {

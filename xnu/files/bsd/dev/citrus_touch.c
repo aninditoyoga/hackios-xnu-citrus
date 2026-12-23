@@ -169,7 +169,13 @@ gpio_regs(unsigned pin)
 static void
 gpio_configure(unsigned pin, unsigned function, unsigned pull, unsigned ma, bool output)
 {
-	wr(GPIO_CFG(pin), pull | function << 2 | ma << 6 | (output ? 1u << 9 : 0));
+	/* TLMM bits [8:6] encode (mA / 2) - 1 (0=2mA..7=16mA); raw 8 overflows into bit 9 (OE). */
+	unsigned drv = ma >= 2 ? ((ma / 2) - 1) : 0;
+
+	if (drv > 7) {
+		drv = 7;
+	}
+	wr(GPIO_CFG(pin), pull | function << 2 | drv << 6 | (output ? 1u << 9 : 0));
 }
 
 static void

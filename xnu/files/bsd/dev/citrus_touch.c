@@ -857,6 +857,9 @@ nvt_bootloader_reset(void)
 #define NVT_DLM_LENGTH_ADDR     0x3F130
 #define NVT_G_ILM_CHECKSUM_ADDR 0x3F100
 #define NVT_G_DLM_CHECKSUM_ADDR 0x3F104
+#define NVT_R_ILM_CHECKSUM_ADDR 0x3F120
+#define NVT_R_DLM_CHECKSUM_ADDR 0x3F124
+#define NVT_BLD_ILM_DLM_CRC_ADDR 0x3F133
 #define NVT_EVENT_MAP_HOST_CMD  0x50
 #define NVT_EVENT_MAP_RESET     0x60
 #define NVT_EVENT_MAP_FWINFO    0x78
@@ -970,6 +973,57 @@ nvt_set_bld_crc_bank(uint32_t des_addr, uint32_t sram_addr, uint32_t length_addr
 	buf[3] = (uint8_t)(crc >> 16);
 	buf[4] = (uint8_t)(crc >> 24);
 	nvt_write(buf, 5);
+}
+
+static void
+nvt_read_bld_hw_crc(const struct nvt_bin_map *map)
+{
+	uint8_t buf[8];
+	uint32_t g_crc, r_crc;
+
+	memset(buf, 0, sizeof(buf));
+	if (nvt_set_page(NVT_BLD_ILM_DLM_CRC_ADDR)) {
+		buf[0] = (uint8_t)(NVT_BLD_ILM_DLM_CRC_ADDR & 0x7f);
+		if (nvt_read(buf, 2)) {
+			printf("citrus-touch: Novatek CRC flag: raw=%#x done=%u ilm_ok=%u dlm_ok=%u\n",
+			    buf[1], (buf[1] >> 2) & 1, buf[1] & 1, (buf[1] >> 1) & 1);
+		}
+	}
+	g_crc = r_crc = 0;
+	memset(buf, 0, sizeof(buf));
+	if (nvt_set_page(NVT_G_ILM_CHECKSUM_ADDR)) {
+		buf[0] = (uint8_t)(NVT_G_ILM_CHECKSUM_ADDR & 0x7f);
+		if (nvt_read(buf, 5)) {
+			g_crc = nvt_word(buf + 1);
+		}
+	}
+	memset(buf, 0, sizeof(buf));
+	if (nvt_set_page(NVT_R_ILM_CHECKSUM_ADDR)) {
+		buf[0] = (uint8_t)(NVT_R_ILM_CHECKSUM_ADDR & 0x7f);
+		if (nvt_read(buf, 5)) {
+			r_crc = nvt_word(buf + 1);
+		}
+	}
+	printf("citrus-touch: Novatek ILM crc: bin=%#x golden=%#x result=%#x\n",
+	    map[0].crc, g_crc, r_crc);
+
+	g_crc = r_crc = 0;
+	memset(buf, 0, sizeof(buf));
+	if (nvt_set_page(NVT_G_DLM_CHECKSUM_ADDR)) {
+		buf[0] = (uint8_t)(NVT_G_DLM_CHECKSUM_ADDR & 0x7f);
+		if (nvt_read(buf, 5)) {
+			g_crc = nvt_word(buf + 1);
+		}
+	}
+	memset(buf, 0, sizeof(buf));
+	if (nvt_set_page(NVT_R_DLM_CHECKSUM_ADDR)) {
+		buf[0] = (uint8_t)(NVT_R_DLM_CHECKSUM_ADDR & 0x7f);
+		if (nvt_read(buf, 5)) {
+			r_crc = nvt_word(buf + 1);
+		}
+	}
+	printf("citrus-touch: Novatek DLM crc: bin=%#x golden=%#x result=%#x\n",
+	    map[1].crc, g_crc, r_crc);
 }
 
 static bool
@@ -1156,6 +1210,7 @@ nvt_host_download(const uint8_t *fw, uint32_t fwsize, const char *name)
 
 				printf("citrus-touch: Novatek FW info %#x %#x %#x %#x %#x\n",
 				    info[1], info[2], info[3], info[4], info[5]);
+				nvt_read_bld_hw_crc(map);
 				memset(id2, 0, sizeof(id2));
 				if (nvt_set_page(NVT_CHIP_VER_TRIM)) {
 					id2[0] = (uint8_t)(NVT_CHIP_VER_TRIM & 0x7f);
@@ -1196,6 +1251,7 @@ nvt_host_download(const uint8_t *fw, uint32_t fwsize, const char *name)
 		printf("citrus-touch: Novatek %s download attempt %d did not reach reset %#x\n",
 		    name, attempt + 1, NVT_RESET_STATE_INIT);
 	}
+	nvt_read_bld_hw_crc(map);
 	return false;
 }
 

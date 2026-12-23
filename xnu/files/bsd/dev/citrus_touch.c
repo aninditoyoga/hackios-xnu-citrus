@@ -1164,6 +1164,28 @@ nvt_host_download(const uint8_t *fw, uint32_t fwsize, const char *name)
 						    NVT_CHIP_VER_TRIM, id2[1], id2[2], id2[3], id2[4], id2[5], id2[6]);
 					}
 				}
+				{
+					static const uint32_t cands[] = {
+						0x11E00, 0x1F600, 0x1FE00, 0x20000, 0x21000,
+						0x21800, 0x21C00, 0x22000, 0x22400, 0x22800,
+						0x23000, 0x24000, 0x25000, 0x27000, 0x2FC00,
+					};
+					for (unsigned c = 0; c < sizeof(cands) / sizeof(cands[0]); c++) {
+						uint8_t r60[3] = { NVT_EVENT_MAP_RESET, 0, 0 };
+						uint8_t r78[5] = { NVT_EVENT_MAP_FWINFO, 0, 0, 0, 0 };
+
+						if (!nvt_set_page(cands[c])) {
+							continue;
+						}
+						(void)nvt_read(r60, sizeof(r60));
+						(void)nvt_read(r78, sizeof(r78));
+						if ((r60[1] != 0xff || r78[1] != 0xff) &&
+						    (r60[1] != 0x00 || r78[1] != 0x00)) {
+							printf("citrus-touch: scan %#x: r60=%02x %02x r78=%02x %02x %02x %02x\n",
+							    cands[c], r60[1], r60[2], r78[1], r78[2], r78[3], r78[4]);
+						}
+					}
+				}
 			}
 			/* keep configured nvt_spi_hz for reports (default 8 MHz) */
 			geni_spi_hz(nvt_spi_hz);

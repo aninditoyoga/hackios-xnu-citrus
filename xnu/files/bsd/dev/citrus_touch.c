@@ -1060,6 +1060,8 @@ nvt_write_firmware(const uint8_t *fw, uint32_t fwsize, const struct nvt_bin_map 
 	return true;
 }
 
+static uint32_t nvt_spi_hz = 8000000;
+
 static bool
 nvt_host_download(const uint8_t *fw, uint32_t fwsize, const char *name)
 {
@@ -1124,8 +1126,8 @@ nvt_host_download(const uint8_t *fw, uint32_t fwsize, const char *name)
 				printf("citrus-touch: Novatek FW info %#x %#x %#x %#x %#x\n",
 				    info[1], info[2], info[3], info[4], info[5]);
 			}
-			/* keep 8 MHz for reports — 1 MHz made each 66-byte read ~1.5 ms */
-			geni_spi_hz(8000000);
+			/* keep configured nvt_spi_hz for reports (default 8 MHz) */
+			geni_spi_hz(nvt_spi_hz);
 			geni_spi_mode(0);
 			nvt_page_set = nvt_set_page(nvt_event_buf);
 			return true;
@@ -1176,19 +1178,15 @@ novatek_probe(bool verbose)
 					/* vendor BOOT_UPDATE: SRAM host-download, not NOR flash boot.
 					 * Keep SPI mode 0 (geni_spi_init would force mode 1 and kill writes).
 					 * Bump clock only via the divider — never re-init the engine. */
-					{
-						uint32_t nvt_hz = 8000000;
-
-						if (PE_parse_boot_argn("nvt_spi_hz", &nvt_hz, sizeof(nvt_hz))) {
-							if (nvt_hz < 100000 || nvt_hz > 20000000) {
-								nvt_hz = 8000000;
-							}
+					if (PE_parse_boot_argn("nvt_spi_hz", &nvt_spi_hz, sizeof(nvt_spi_hz))) {
+						if (nvt_spi_hz < 100000 || nvt_spi_hz > 20000000) {
+							nvt_spi_hz = 8000000;
 						}
-						geni_spi_hz(nvt_hz);
-						geni_spi_mode(0);
-						printf("citrus-touch: Novatek SPI mode %u at %u Hz for host-download\n",
-						    (unsigned)(rd(SPI_CPHA) | (rd(SPI_CPOL) << 1)), nvt_hz);
 					}
+					geni_spi_hz(nvt_spi_hz);
+					geni_spi_mode(0);
+					printf("citrus-touch: Novatek SPI mode %u at %u Hz for host-download\n",
+					    (unsigned)(rd(SPI_CPHA) | (rd(SPI_CPOL) << 1)), nvt_spi_hz);
 					if (nvt_host_download(citrus_nvt_fw_tianma, CITRUS_NVT_FW_TIANMA_LENGTH,
 					    "tianma")) {
 						nvt_fw_blob = citrus_nvt_fw_tianma;

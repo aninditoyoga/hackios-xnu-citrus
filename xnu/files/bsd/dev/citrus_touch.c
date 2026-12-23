@@ -303,10 +303,12 @@ clocks_on(void)
 #define M_CMD_CANCEL            (1u << 4)
 #define M_CMD_ABORT             (1u << 5)
 #define M_ERRORS                ((1u << 1) | (1u << 2) | (1u << 3) | (1u << 24) | (1u << 25) | (1u << 28) | (1u << 29))
+#define SPI_TX_ONLY             (1u << 27)
 #define SPI_FULL_DUPLEX         (3u << 27)
 #define M_PARAM_FRAGMENT        (1u << 2)       /* keep chip select low after this command */
 
 static uint32_t fifo_depth;
+static bool use_tx_only = true;         /* match Linux spi-geni-qcom for rx==NULL writes */
 
 static const char *
 geni_spi_init(uint32_t hz)
@@ -420,10 +422,12 @@ geni_transfer(const uint8_t *tx, uint8_t *rx, uint32_t length, bool more)
 		}
 		sleep_us(100);
 	}
+	bool tx_only = (rx == NULL && use_tx_only);
+
 	wr(GENI_M_IRQ_CLEAR, 0xffffffff);
 	wr(SPI_TX_TRANS_LEN, length);
-	wr(SPI_RX_TRANS_LEN, length);
-	wr(GENI_M_CMD0, SPI_FULL_DUPLEX | (more ? M_PARAM_FRAGMENT : 0));
+	wr(SPI_RX_TRANS_LEN, tx_only ? 0 : length);
+	wr(GENI_M_CMD0, (tx_only ? SPI_TX_ONLY : SPI_FULL_DUPLEX) | (more ? M_PARAM_FRAGMENT : 0));
 	/* large host-download chunks need more than the old fixed 200 ms */
 	clock_interval_to_deadline(200 + length / 40 + 1, NSEC_PER_MSEC, &deadline);
 	while (mach_absolute_time() < deadline) {
@@ -436,14 +440,18 @@ geni_transfer(const uint8_t *tx, uint8_t *rx, uint32_t length, bool more)
 			wr(GENI_TX_FIFO, word);
 		}
 		status = rd(GENI_M_IRQ_STATUS);
-		geni_drain(rx, length, &received);
+		if (!tx_only) {
+			geni_drain(rx, length, &received);
+		}
 		if (status & M_ERRORS) {
 			break;
 		}
 		if (status & M_CMD_DONE) {
-			geni_drain(rx, length, &received);
+			if (!tx_only) {
+				geni_drain(rx, length, &received);
+			}
 			wr(GENI_M_IRQ_CLEAR, status);
-			if (received == length) {
+			if (tx_only || received == length) {
 				return true;
 			}
 			break;
@@ -1302,34 +1310,50 @@ novatek_probe(bool verbose)
 					}
 					geni_spi_hz(nvt_spi_hz);
 					geni_spi_mode(0);
-					printf("citrus-touch: Novatek SPI mode %u at %u Hz for host-download (cs=%s cpha=%u cpol=%u)\n",
-					    (unsigned)(rd(SPI_CPHA) | (rd(SPI_CPOL) << 1)), nvt_spi_hz,
-					    gpio_cs ? "gpio" : "hw", (unsigned)rd(SPI_CPHA), (unsigned)rd(SPI_CPOL));
 					{
-						uint8_t rb[3], okw1, okw2, okr1, okr2;
+						uint32_t tx_only_arg = 1;
 
-						memset(rb, 0, sizeof(rb));
+						if (PE_parse_boot_argn("nvt_tx_only", &tx_only_arg, sizeof(tx_only_arg))) {
+							use_tx_only = (tx_only_arg != 0);
+						}
+					}
+					printf("citrus-touch: Novatek SPI mode %u at %u Hz for host-download (cs=%s cpha=%u cpol=%u tx_only=%u)\n",
+					    (unsigned)(rd(SPI_CPHA) | (rd(SPI_CPOL) << 1)), nvt_spi_hz,
+					    gpio_cs ? "gpio" : "hw", (unsigned)rd(SPI_CPHA), (unsigned)rd(SPI_CPOL),
+					    (unsigned)use_tx_only);
+					{
+						uint8_t rb[4], txr[4] = { 0x00, 0, 0, 0 }, rxr[4], okw1, okw2, okr1, okr2;
+						uint8_t idp[7];
+
+						/* 1) Verify nvt_set_page(0x3F100) really leaves 0x3F004 page */
+						memset(idp, 0, sizeof(idp));
+						if (nvt_set_page(0x3F100)) {
+							idp[0] = (uint8_t)(NVT_CHIP_VER_TRIM & 0x7f);
+							if (nvt_read(idp, sizeof(idp))) {
+								printf("citrus-touch: Novatek page-chk 0x3f100+0x04: %02x %02x %02x %02x %02x %02x\n",
+								    idp[1], idp[2], idp[3], idp[4], idp[5], idp[6]);
+							}
+						}
+						/* 2) Write 0xAB to 0x3F100, dump raw rx[0..3] */
+						memset(rxr, 0, sizeof(rxr));
 						okw1 = nvt_write_addr(0x3F100, 0xAB);
-						rb[0] = (uint8_t)(0x3F100 & 0x7f);
-						okr1 = nvt_read(rb, 2);
-						printf("citrus-touch: Novatek rw-test 0x3f100: wrote 0xab (ok=%u) got %#x (ok=%u)\n",
-						    okw1, rb[1], okr1);
-						memset(rb, 0, sizeof(rb));
+						okr1 = nvt_xfer(txr, rxr, 3);
+						printf("citrus-touch: Novatek rw-test 0x3f100: wrote 0xab (ok=%u) raw=%02x %02x %02x (ok=%u)\n",
+						    okw1, rxr[0], rxr[1], rxr[2], okr1);
+						/* 3) nvt_sw_reset_idle (0x3F0FE=0xAA, 15ms), then write 0x55 */
+						nvt_write_addr(NVT_SWRST_N8_ADDR, 0xAA);
+						sleep_ms(15);
+						memset(rxr, 0, sizeof(rxr));
 						okw2 = nvt_write_addr(0x3F100, 0x55);
-						rb[0] = (uint8_t)(0x3F100 & 0x7f);
-						okr2 = nvt_read(rb, 2);
-						printf("citrus-touch: Novatek rw-test 0x3f100: wrote 0x55 (ok=%u) got %#x (ok=%u)\n",
-						    okw2, rb[1], okr2);
-						/* Also test reading 0x3F004 without resetting */
-						{
-							uint8_t idr[7];
-							memset(idr, 0, sizeof(idr));
-							if (nvt_set_page(NVT_CHIP_VER_TRIM)) {
-								idr[0] = (uint8_t)(NVT_CHIP_VER_TRIM & 0x7f);
-								if (nvt_read(idr, sizeof(idr))) {
-									printf("citrus-touch: Novatek rw-test trim 0x3f004: %02x %02x %02x %02x %02x %02x\n",
-									    idr[1], idr[2], idr[3], idr[4], idr[5], idr[6]);
-								}
+						okr2 = nvt_xfer(txr, rxr, 3);
+						printf("citrus-touch: Novatek rw-test idle+0x3f100: wrote 0x55 (ok=%u) raw=%02x %02x %02x (ok=%u)\n",
+						    okw2, rxr[0], rxr[1], rxr[2], okr2);
+						/* Restore normal trim check */
+						memset(rb, 0, sizeof(rb));
+						if (nvt_set_page(NVT_CHIP_VER_TRIM)) {
+							rb[0] = (uint8_t)(NVT_CHIP_VER_TRIM & 0x7f);
+							if (nvt_read(rb, 3)) {
+								printf("citrus-touch: Novatek rw-test restore 0x3f004: %02x %02x\n", rb[1], rb[2]);
 							}
 						}
 					}

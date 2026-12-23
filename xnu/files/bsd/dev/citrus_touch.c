@@ -1152,8 +1152,18 @@ nvt_host_download(const uint8_t *fw, uint32_t fwsize, const char *name)
 					touch_max_y = abs_y;
 				}
 			} else {
+				uint8_t id2[7];
+
 				printf("citrus-touch: Novatek FW info %#x %#x %#x %#x %#x\n",
 				    info[1], info[2], info[3], info[4], info[5]);
+				memset(id2, 0, sizeof(id2));
+				if (nvt_set_page(NVT_CHIP_VER_TRIM)) {
+					id2[0] = (uint8_t)(NVT_CHIP_VER_TRIM & 0x7f);
+					if (nvt_read(id2, sizeof(id2))) {
+						printf("citrus-touch: Novatek post-FW trim %#x: %02x %02x %02x %02x %02x %02x\n",
+						    NVT_CHIP_VER_TRIM, id2[1], id2[2], id2[3], id2[4], id2[5], id2[6]);
+					}
+				}
 			}
 			/* keep configured nvt_spi_hz for reports (default 8 MHz) */
 			geni_spi_hz(nvt_spi_hz);
@@ -1487,6 +1497,19 @@ nvt_parse_points(const uint8_t *point_data)
 	 * Those are not lifts — ignore them. A real empty/lift is a non-filler frame with
 	 * no finger slots (vendor reports BTN_TOUCH=0 from that).
 	 */
+	static unsigned raw_dumped;
+	static uint8_t raw_prev = 0xfe;
+
+	if (raw_dumped < 8 && (raw_dumped == 0 || (!nvt_report_all_ff(point_data) && point_data[1] != raw_prev))) {
+		printf("citrus-touch: raw[%u] %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x\n",
+		    raw_dumped,
+		    point_data[1], point_data[2], point_data[3], point_data[4],
+		    point_data[5], point_data[6], point_data[7], point_data[8],
+		    point_data[9], point_data[10], point_data[11], point_data[12],
+		    point_data[13], point_data[14], point_data[15], point_data[16]);
+		raw_prev = point_data[1];
+		raw_dumped++;
+	}
 	if (nvt_report_all_ff(point_data)) {
 		now = micros_now();
 		if (nvt_last_valid_us != 0 && now - nvt_last_valid_us >= NVT_STALE_UP_US) {

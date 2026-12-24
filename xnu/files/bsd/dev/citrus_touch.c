@@ -66,6 +66,7 @@
 #include "citrus_novatek_fw.h"
 
 extern vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
+extern uint64_t kvtophys(vm_offset_t va);
 extern kern_return_t thread_terminate(thread_t thread);
 
 /* Every line goes to the loader's log directly as well; see redwood_buttons.c. */
@@ -298,8 +299,14 @@ clocks_on(void)
 #define GENI_TX_WATERMARK       (se + 0x80c)
 #define GENI_RX_WATERMARK       (se + 0x810)
 #define GENI_RX_RFR_WATERMARK   (se + 0x814)
+#define SE_DMA_TX_PTR_L         (se + 0xc30)
+#define SE_DMA_TX_PTR_H         (se + 0xc34)
+#define SE_DMA_TX_ATTR          (se + 0xc38)
+#define SE_DMA_TX_LEN           (se + 0xc3c)
+#define SE_DMA_TX_IRQ_STAT      (se + 0xc40)
 #define SE_DMA_TX_IRQ_CLR       (se + 0xc44)
 #define SE_DMA_RX_IRQ_CLR       (se + 0xd44)
+#define DMA_TX_DONE             (1u << 0)
 #define SE_GSI_EVENT_EN         (se + 0xe18)
 #define SE_IRQ_EN               (se + 0xe1c)
 #define SE_HW_PARAM_0           (se + 0xe24)
@@ -429,6 +436,66 @@ geni_transfer(const uint8_t *tx, uint8_t *rx, uint32_t length, bool more)
 		sleep_us(100);
 	}
 	bool tx_only = (rx == NULL && use_tx_only);
+
+	if (tx_only && tx != NULL && length > 64) {
+		uint32_t dma_arg = 1;
+		uint64_t phys0 = kvtophys((vm_offset_t)tx);
+		bool contig = (phys0 != 0);
+
+		if (PE_parse_boot_argn("nvt_tx_dma", &dma_arg, sizeof(dma_arg)) && dma_arg == 0) {
+			contig = false;
+		}
+		for (uint32_t off = 4096; contig && off < length; off += 4096) {
+			if (kvtophys((vm_offset_t)(tx + off)) != phys0 + off) {
+				contig = false;
+			}
+		}
+		if (contig && kvtophys((vm_offset_t)(tx + length - 1)) != phys0 + length - 1) {
+			contig = false;
+		}
+		if (contig) {
+			static bool dma_logged = false;
+			uint32_t dstat = 0;
+
+			for (uint32_t off = 0; off < length; off += 64) {
+				__asm__ volatile("dc cvac, %0" :: "r"(tx + off) : "memory");
+			}
+			__asm__ volatile("dsb sy" ::: "memory");
+
+			wr(GENI_M_IRQ_CLEAR, 0xffffffff);
+			wr(SE_DMA_TX_IRQ_CLR, 0xffffffff);
+			wr(GENI_DMA_MODE_EN, rd(GENI_DMA_MODE_EN) | 1u);
+			wr(SPI_TX_TRANS_LEN, length);
+			wr(SPI_RX_TRANS_LEN, 0);
+			wr(GENI_M_CMD0, SPI_TX_ONLY | (more ? M_PARAM_FRAGMENT : 0));
+			wr(SE_DMA_TX_PTR_L, (uint32_t)(phys0 & 0xffffffffu));
+			wr(SE_DMA_TX_PTR_H, (uint32_t)(phys0 >> 32));
+			wr(SE_DMA_TX_ATTR, 0);
+			wr(SE_DMA_TX_LEN, length);
+
+			clock_interval_to_deadline(200 + length / 40 + 1, NSEC_PER_MSEC, &deadline);
+			while (mach_absolute_time() < deadline) {
+				dstat = rd(SE_DMA_TX_IRQ_STAT);
+				status = rd(GENI_M_IRQ_STATUS);
+				if ((dstat & DMA_TX_DONE) || (status & M_ERRORS)) {
+					break;
+				}
+			}
+			wr(SE_DMA_TX_IRQ_CLR, dstat ? dstat : 0xffffffff);
+			wr(GENI_M_IRQ_CLEAR, status ? status : 0xffffffff);
+			wr(GENI_DMA_MODE_EN, rd(GENI_DMA_MODE_EN) & ~1u);
+			if (!dma_logged) {
+				printf("citrus-touch: SE_DMA TX %u B: phys=%#llx dstat=%#x mstat=%#x\n",
+				    length, (unsigned long long)phys0, dstat, status);
+				dma_logged = true;
+			}
+			if ((dstat & DMA_TX_DONE) && !(status & M_ERRORS)) {
+				return true;
+			}
+			geni_recover();
+			return false;
+		}
+	}
 
 	wr(GENI_M_IRQ_CLEAR, 0xffffffff);
 	wr(SPI_TX_TRANS_LEN, length);

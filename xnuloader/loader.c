@@ -1730,7 +1730,7 @@ device_path_print(uint64_t unit, const efi_device_path *dp)
  * touches the storage; it reads for the kernel (block_poll) and writes the log (write_logs) only
  * while UEFI's list is the one in the controller.
  */
-#define HC_PA              0x1d84000ULL        /* ufshc@1d84000, "ufs_mem", in this phone's Android device tree */
+#define HC_PA              (PLAT == &platform_citrus ? 0x4804000ULL : 0x1d84000ULL)  /* ufshc@4804000 on citrus (SM6115), ufshc@1d84000 on redwood (SM7325) */
 #define HC_CAP             0x00
 #define HC_VER             0x08
 #define HC_IS              0x20

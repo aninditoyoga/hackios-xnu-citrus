@@ -2909,6 +2909,7 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
 	if (resident_rd_size != 0 && rd_chunk_count > 1) {
 		print("resident image split into %d chunks (total %x bytes)\n", (uint64_t)rd_chunk_count, resident_rd_size);
 		flush_log();
+		BS->stall(1500000);
 		if (rd_size == 0) {
 			rd_resident = 1;
 		}
@@ -3426,6 +3427,7 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
 	if (loader_save_ctx() == 0) {
 		print("ckp: saved ctx, starting dcache sweep\n");
 		flush_log();
+		BS->stall(1500000);
 		/*
 		 * On real hardware (under the Qualcomm hypervisor) dirty data-cache
 		 * lines do not survive the MMU-off round trip. UEFI stays resident,
@@ -3469,6 +3471,7 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
 					if (!skip && seg_start < seg_end) {
 						print("ckp: dcache type=%d %x..%x\n", (uint64_t)d->type, seg_start, seg_end);
 						flush_log();
+						BS->stall(300000);
 						clean_dcache(seg_start, seg_end);
 					}
 				}
@@ -3476,13 +3479,16 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
 		}
 		print("ckp: map sweep done, cleaning stack\n");
 		flush_log();
+		BS->stall(1500000);
 		uint64_t sp_now = (uint64_t)(uintptr_t)__builtin_frame_address(0);
 		clean_dcache(sp_now - 0x2000, sp_now + 0x2000);
 		print("ckp: flushing phys_base..top %x..%x\n", phys_base, top);
 		flush_log();
+		BS->stall(1500000);
 		flush_dcache(phys_base, top);
 		print("pre-handoff dcache sweep done (rd_chunks=%d)\n", (uint64_t)rd_chunk_count);
 		flush_log();
+		BS->stall(1500000);
 		if (checkpoint == CHECKPOINT_SELFTEST) {
 			/* Do not enter the kernel at all: exercise only the return path. */
 			jump_to_kernel((uint64_t)(uintptr_t)&loader_return_stub, 0);

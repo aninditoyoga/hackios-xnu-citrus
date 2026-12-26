@@ -115,11 +115,14 @@ enter() {
 	# flashed to the boot partition instead, and the phone is rebooted into it.
 	local try
 	for try in 1 2; do
-		if FB_TIMEOUT=40 fb boot xnu-usb.img | grep -q OKAY; then
+		# The result is the "Booting"/"Writing" line: "Sending ... OKAY" is there even when the
+		# bootloader then refuses the image (the Poco M3's has no "fastboot boot"), and matching
+		# any OKAY kept this branch taken and the flash below never reached.
+		if FB_TIMEOUT=40 fb boot xnu-usb.img | grep -qE '^Booting.*OKAY'; then
 			sleep 6
 			wait_for loader 90 && return 0
 			[ "$(state)" = fastboot ] || break
-		elif fb flash boot xnu-usb.img | grep -q OKAY; then
+		elif fb flash boot xnu-usb.img | grep -qE '^Writing.*OKAY'; then
 			fb reboot >/dev/null
 			sleep 6
 			wait_for loader 90 && return 0
@@ -158,9 +161,13 @@ run() { # run <oem command> <label>
 		# names neither it nor its owner -- /sbin/launchd.ios: No such file or directory, with a
 		# perfectly good image on this side. The warning is not a refusal: relying on another
 		# copy's upload is legitimate when you know what it is, and this says what it is.
-		if [ -s $PHONE.ramdisk ]; then
+		local rdrec=
+		if [ -s $PHONE.ramdisk ]; then rdrec=$PHONE.ramdisk
+		elif [ -s logs/.ramdisk ]; then rdrec=logs/.ramdisk
+		fi
+		if [ -n "$rdrec" ]; then
 			local rwho rwhat rsize
-			IFS=$'\t' read -r rwho rwhat rsize < $PHONE.ramdisk
+			IFS=$'\t' read -r rwho rwhat rsize < "$rdrec"
 			if [ "$rwho" != "$(pwd)" ]; then
 				echo "xl: the resident image was uploaded from $rwho:" \
 				     "$rwhat, $(( rsize / 1048576 )) MB. Upload your own" \
@@ -169,6 +176,14 @@ run() { # run <oem command> <label>
 		else
 			echo "xl: nothing here recorded who uploaded the resident image;" \
 			     "if this run needs a particular one, upload it" >&2
+			case "$rd" in
+			*root.apfs|*root-oslog.apfs)
+				if [ "${XL_FORCE:-0}" != 1 ]; then
+					echo "xl: refusing to boot $rd without a recorded resident system.apfs (would panic launchd errno 2); run './xl ramdisk userland/system.apfs' first or set XL_FORCE=1" >&2
+					return 1
+				fi
+				;;
+			esac
 		fi
 		# A run about Wi-Fi is given the radio's own address, which is this phone's and so is kept in a
 		# file that is not in the repository: fw-wifi/mac, one line, six bytes in hexadecimal with colons.
@@ -247,7 +262,7 @@ camera() { # camera [prefix]: the frames the last run's camera left (boot-arg ca
 ramdisk() { # ramdisk [<file>|none]
 	enter || return 1
 	if [ "$1" = none ]; then
-		fb oem ramdisk none >/dev/null; rm -f $PHONE.ramdisk
+		fb oem ramdisk none >/dev/null; rm -f $PHONE.ramdisk logs/.ramdisk
 		echo "xl: resident ramdisk dropped"; return
 	fi
 	set -- "${1:-userland/system.apfs}"
@@ -266,6 +281,7 @@ ramdisk() { # ramdisk [<file>|none]
 	# foreign image of the same kind is harmless, a foreign one of another kind kills the run and
 	# says nothing.
 	printf '%s\t%s\t%s\n' "$(pwd)" "$1" "$size" > $PHONE.ramdisk 2>/dev/null
+	printf '%s\t%s\t%s\n' "$(pwd)" "$1" "$size" > logs/.ramdisk 2>/dev/null
 }
 
 flashrd() { # flashrd <partition>: write the resident image (xl ramdisk) to that partition, through the loader

@@ -3437,8 +3437,20 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
 				if (d->phys_start >= win_base && d->phys_start < win_base + win_size) {
 					continue;
 				}
+				/* Split ramdisk chunks were already cleaned slice-by-slice during USB download. */
+				int is_rd_chunk = 0;
+				uint64_t d_end = d->phys_start + (d->pages << 12);
+				for (uint32_t ci = 0; ci < rd_chunk_count; ci++) {
+					if (d->phys_start >= rd_chunk_pa[ci] && d_end <= rd_chunk_pa[ci] + rd_chunk_size[ci]) {
+						is_rd_chunk = 1;
+						break;
+					}
+				}
+				if (is_rd_chunk) {
+					continue;
+				}
 				if ((d->type >= 1 && d->type <= 6) || d->type == 9 || d->type == 10) {
-					clean_dcache(d->phys_start, d->phys_start + (d->pages << 12));
+					clean_dcache(d->phys_start, d_end);
 				}
 			}
 		}

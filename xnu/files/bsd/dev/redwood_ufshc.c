@@ -1391,6 +1391,7 @@ ufshc_citrus_standalone_init(void)
 			return false;
 		}
 	}
+	hc_free = 1u << 1;
 	hc_usable = true;
 	hc_say("ufs: citrus native: slots ready, calling ufshc_switch_in\n");
 	ufshc_set_luns(1u);

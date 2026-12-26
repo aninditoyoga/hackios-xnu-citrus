@@ -1365,6 +1365,7 @@ ufshc_citrus_standalone_init(void)
 	hc_loader.cnr_at_switch = &citrus_cnr_at_switch;
 	hc_list_lo = (uint32_t)area_pa;
 	hc_list_hi = (uint32_t)(area_pa >> 32);
+	hc_say("ufs: citrus native: init slots (area_va=%llx)\n", (uint64_t)area_va);
 	for (uint32_t i = 0; i < SLOTS; i++) {
 		struct hc_slot *s = &hc_slots[i];
 		struct hc_cmd c;
@@ -1391,12 +1392,14 @@ ufshc_citrus_standalone_init(void)
 		}
 	}
 	hc_usable = true;
+	hc_say("ufs: citrus native: slots ready, calling ufshc_switch_in\n");
 	ufshc_set_luns(1u);
 	if (ufshc_switch_in(false) != 0) {
 		hc_say("ufs: citrus native: ufshc_switch_in failed\n");
 		hc_usable = false;
 		return false;
 	}
+	hc_say("ufs: citrus native: switched in OK, reading GPT\n");
 	gpt = kalloc_data(4096, Z_WAITOK | Z_ZERO);
 	if (gpt != NULL && ufshc_read(0, 4096, gpt, 4096) == 0 && memcmp(gpt, "EFI PART", 8) == 0) {
 		uint64_t entries_lba = 0;

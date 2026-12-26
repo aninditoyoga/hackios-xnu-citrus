@@ -1292,6 +1292,127 @@ ufshc_probe(const struct ufshc_loader *loader, bool only)
 }
 
 /*
+ * Standalone native UFS bring-up for citrus (SM6115, ufshc@4804000) when SILICIUM_UEFI.fd
+ * has no UFSDxe / EFI_PARTITION_INFO_GUID. Reuses ABL's already-linked controller (HCE=1,
+ * HCS=0x10f, RSR=1, DBR=0), saves ABL's UTRLBA so redwood_ufs_quiesce() restores it on exit,
+ * allocates our own 32-slot transfer list, and reads LUN 0's GPT directly.
+ */
+static volatile uint32_t citrus_take_back, citrus_list_in, citrus_cnr_at_switch;
+static uint32_t citrus_switched_in, citrus_switched_out;
+
+bool
+ufshc_citrus_standalone_init(void)
+{
+	uint32_t cap, ver, hcs, hce, is, base, baseu, db, rsr;
+	vm_offset_t area_va = 0;
+	uint64_t area_pa;
+	uint8_t *gpt = NULL;
+
+	if (!hc_whitelist_selftest()) {
+		return false;
+	}
+	hc_slot_buffer = 4096;
+	hc = ml_io_map(UFSHC_PHYS_CITRUS, UFSHC_SIZE);
+	if (hc == 0) {
+		hc_say("ufs: citrus native: ml_io_map(0x4804000) failed\n");
+		return false;
+	}
+	cap = hc_read(UFSHC_CAP);
+	ver = hc_read(UFSHC_VER);
+	hcs = hc_read(UFSHC_HCS);
+	hce = hc_read(UFSHC_HCE);
+	is = hc_read(UFSHC_IS);
+	base = hc_read(UFSHC_UTRLBA);
+	baseu = hc_read(UFSHC_UTRLBAU);
+	db = hc_read(UFSHC_UTRLDBR);
+	rsr = hc_read(UFSHC_UTRLRSR);
+	hc_say("ufs: citrus native: CAP=%08x VER=%08x HCE=%08x HCS=%08x IS=%08x UTRLBA=%08x:%08x RSR=%08x DBR=%08x\n",
+	    cap, ver, hce, hcs, is, baseu, base, rsr, db);
+	if ((hce & 1) == 0 || (hcs & (HCS_DP | HCS_UTRLRDY)) != (HCS_DP | HCS_UTRLRDY) ||
+	    (rsr & 1) == 0 || db != 0 || ver < 0x200 || ver >= 0x400 ||
+	    CAP_NUTRS(cap) < SLOTS || (cap & CAP_64AS) == 0) {
+		hc_say("ufs: citrus native: controller not ready/idle\n");
+		return false;
+	}
+	const uint32_t ucd_off = 0x400;         /* SLOTS * 32 = 1024 */
+	const uint32_t ucd_sz = 0x480;          /* aligned 128, > UCD_PRDT + 16 */
+	const uint32_t area_sz = ucd_off + SLOTS * ucd_sz;
+	const uint32_t alloc_sz = (area_sz + PAGE_MASK) & ~PAGE_MASK;
+	if (kmem_alloc_contig(kernel_map, &area_va, alloc_sz, 0xfff, 0, 0,
+	    KMA_ZERO | KMA_KOBJECT, VM_KERN_MEMORY_OSFMK) != KERN_SUCCESS) {
+		hc_say("ufs: citrus native: kmem_alloc_contig(%u) failed\n", alloc_sz);
+		return false;
+	}
+	area_pa = kvtophys(area_va);
+	memset(&hc_loader, 0, sizeof(hc_loader));
+	hc_loader.hc_pa = UFSHC_PHYS_CITRUS;
+	hc_loader.area_pa = area_pa;
+	hc_loader.area_size = alloc_sz;
+	hc_loader.ucd_offset = ucd_off;
+	hc_loader.ucd_size = ucd_sz;
+	hc_loader.slots = SLOTS;
+	hc_loader.uefi_lo = base;
+	hc_loader.uefi_hi = baseu;
+	hc_loader.take_back = &citrus_take_back;
+	hc_loader.list_in = &citrus_list_in;
+	hc_loader.switched_in = &citrus_switched_in;
+	hc_loader.switched_out = &citrus_switched_out;
+	hc_loader.cnr_at_switch = &citrus_cnr_at_switch;
+	hc_area = area_va;
+	hc_list = (volatile uint32_t *)area_va;
+	hc_ucd = (uint8_t *)area_va + ucd_off;
+	hc_ucd_pa = area_pa + ucd_off;
+	hc_slots = 1;
+	hc_usable = true;
+	ufshc_set_luns(1u);
+	if (ufshc_switch_in(false) != 0) {
+		hc_say("ufs: citrus native: ufshc_switch_in failed\n");
+		hc_usable = false;
+		return false;
+	}
+	gpt = kalloc_data(4096, Z_WAITOK | Z_ZERO);
+	if (gpt != NULL && ufshc_read(0, 4096, gpt, 4096) == 0 && memcmp(gpt, "EFI PART", 8) == 0) {
+		uint64_t entries_lba = 0;
+		uint32_t num_entries = 0, entry_sz = 0;
+		memcpy(&entries_lba, gpt + 72, 8);
+		memcpy(&num_entries, gpt + 80, 4);
+		memcpy(&entry_sz, gpt + 84, 4);
+		hc_say("ufs: citrus native: GPT OK! entries_lba=%llu num=%u entry_sz=%u\n",
+		    entries_lba, num_entries, entry_sz);
+		if (entry_sz >= 128 && num_entries <= 128 &&
+		    ufshc_read(0, entries_lba * 4096, gpt, 4096) == 0) {
+			uint32_t per_blk = 4096 / entry_sz;
+			for (uint32_t i = 0; i < per_blk && i < num_entries; i++) {
+				const uint8_t *e = gpt + i * entry_sz;
+				uint64_t first = 0, last = 0;
+				char name[37];
+				memcpy(&first, e + 32, 8);
+				memcpy(&last, e + 40, 8);
+				if (first == 0 && last == 0) {
+					continue;
+				}
+				unsigned n = 0;
+				for (unsigned j = 0; j < 36 && e[56 + j * 2] != 0; j++) {
+					name[n++] = (char)e[56 + j * 2];
+				}
+				name[n] = '\0';
+				if (strcmp(name, "userdata") == 0 || strcmp(name, "ios_sys") == 0 ||
+				    strcmp(name, "ios_data") == 0) {
+					hc_say("ufs: citrus native: part %s lba=%llu..%llu (%llu blocks)\n",
+					    name, first, last, last - first + 1);
+				}
+			}
+		}
+	} else {
+		hc_say("ufs: citrus native: reading GPT header failed\n");
+	}
+	if (gpt != NULL) {
+		kfree_data(gpt, 4096);
+	}
+	return true;
+}
+
+/*
  * Before the kernel gives the phone back to the loader (loader_return, the other processors
  * already stopped): nothing more is sent, what is in flight is waited for, UEFI's list put back.
  * No locks (a stopped processor may hold one).

@@ -1471,6 +1471,10 @@ redwood_ufs_init(void)
 		}
 		check = 0;
 	}
+	if (PE_parse_boot_argn("ufs_citrus_native", &check, sizeof(check)) && check == 1) {
+		(void)ufshc_citrus_standalone_init();
+		check = 0;
+	}
 	if (!PE_parse_boot_argn("ufs_shared_pa", &pa, sizeof(pa)) || pa == 0) {
 		return;                 /* the loader was not asked for ufs=2: there is nothing to read through */
 	}

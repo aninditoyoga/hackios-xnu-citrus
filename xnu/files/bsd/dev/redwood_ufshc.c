@@ -1338,7 +1338,9 @@ ufshc_citrus_standalone_init(void)
 	const uint32_t ucd_sz = 0x480;          /* aligned 128, > UCD_PRDT + 16 */
 	const uint32_t area_sz = ucd_off + SLOTS * ucd_sz;
 	const uint32_t alloc_sz = (area_sz + PAGE_MASK) & ~PAGE_MASK;
-	if (kmem_alloc_contig(kernel_map, &area_va, alloc_sz, PAGE_MASK, 0, 0,
+	if (kmem_alloc_contig(kernel_map, &area_va, alloc_sz, PAGE_MASK, 0, 0x80000000ULL,
+	    KMA_ZERO | KMA_KOBJECT | KMA_DATA, VM_KERN_MEMORY_IOKIT) != KERN_SUCCESS &&
+	    kmem_alloc_contig(kernel_map, &area_va, alloc_sz, PAGE_MASK, 0, 0,
 	    KMA_ZERO | KMA_KOBJECT | KMA_DATA, VM_KERN_MEMORY_IOKIT) != KERN_SUCCESS) {
 		hc_say("ufs: citrus native: kmem_alloc_contig(%u) failed\n", alloc_sz);
 		return false;
@@ -1376,7 +1378,9 @@ ufshc_citrus_standalone_init(void)
 		s->ucd_pa = area_pa + ucd_off + i * ucd_sz;
 		if (i == 1) {
 			vm_offset_t data = 0;
-			if (kmem_alloc_contig(kernel_map, &data, round_page(hc_slot_buffer), PAGE_MASK, 0, 0,
+			if (kmem_alloc_contig(kernel_map, &data, round_page(hc_slot_buffer), PAGE_MASK, 0, 0x80000000ULL,
+			    KMA_KOBJECT | KMA_ZERO | KMA_DATA, VM_KERN_MEMORY_IOKIT) != KERN_SUCCESS &&
+			    kmem_alloc_contig(kernel_map, &data, round_page(hc_slot_buffer), PAGE_MASK, 0, 0,
 			    KMA_KOBJECT | KMA_ZERO | KMA_DATA, VM_KERN_MEMORY_IOKIT) != KERN_SUCCESS) {
 				hc_say("ufs: citrus native: no memory for slot 1 buffer\n");
 				return false;
@@ -1400,7 +1404,9 @@ ufshc_citrus_standalone_init(void)
 		hc_usable = false;
 		return false;
 	}
-	hc_say("ufs: citrus native: switched in OK, reading GPT\n");
+	hc_say("ufs: citrus native: switched in OK, UTRLBA=%08x:%08x IS=%08x HCS=%08x IACR=%08x slot1 ucd_pa=%llx data_pa=%llx\n",
+	    hc_read(UFSHC_UTRLBAU), hc_read(UFSHC_UTRLBA), hc_read(UFSHC_IS), hc_read(UFSHC_HCS),
+	    hc_read(UFSHC_UTRIACR), hc_slots[1].ucd_pa, hc_slots[1].data_pa);
 	gpt = kalloc_data(4096, Z_WAITOK | Z_ZERO);
 	if (gpt != NULL && ufshc_read(0, 4096, gpt, 4096) == 0 && memcmp(gpt, "EFI PART", 8) == 0) {
 		uint64_t entries_lba = 0;

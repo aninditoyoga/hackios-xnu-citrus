@@ -3445,9 +3445,6 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
 		uint64_t sp_now = (uint64_t)(uintptr_t)__builtin_frame_address(0);
 		clean_dcache(sp_now - 0x2000, sp_now + 0x2000);
 		flush_dcache(phys_base, top);
-		for (uint32_t ci = 0; ci < rd_chunk_count; ci++) {
-			clean_dcache(rd_chunk_pa[ci], rd_chunk_pa[ci] + rd_chunk_size[ci]);
-		}
 		if (checkpoint == CHECKPOINT_SELFTEST) {
 			/* Do not enter the kernel at all: exercise only the return path. */
 			jump_to_kernel((uint64_t)(uintptr_t)&loader_return_stub, 0);
@@ -3907,7 +3904,9 @@ fb_command(char *cmd)
 						}
 						uint64_t avail = rd_chunk_size[ci] - pos;
 						uint64_t copy = left < avail ? left : avail;
-						memcpy((uint8_t *)(uintptr_t)(rd_chunk_pa[ci] + pos), usb_rx_buf + src_off, (size_t)copy);
+						uint64_t dst = rd_chunk_pa[ci] + pos;
+						memcpy((uint8_t *)(uintptr_t)dst, usb_rx_buf + src_off, (size_t)copy);
+						clean_dcache(dst, dst + copy);
 						src_off += copy;
 						left -= copy;
 						pos = 0;

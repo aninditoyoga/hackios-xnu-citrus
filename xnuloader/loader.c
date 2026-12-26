@@ -3434,29 +3434,46 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
 			for (uint64_t off = 0; off < map_size; off += desc_size) {
 				efi_memory_descriptor *d = (efi_memory_descriptor *)(map_buf + off);
 				/* loader/boot-services/runtime code and data, ACPI tables; XNU's own window is handled below */
-				if (d->phys_start >= win_base && d->phys_start < win_base + win_size) {
-					continue;
-				}
-				/* Split ramdisk chunks were already cleaned slice-by-slice during USB download. */
-				int is_rd_chunk = 0;
-				uint64_t d_end = d->phys_start + (d->pages << 12);
-				for (uint32_t ci = 0; ci < rd_chunk_count; ci++) {
-					if (d->phys_start >= rd_chunk_pa[ci] && d_end <= rd_chunk_pa[ci] + rd_chunk_size[ci]) {
-						is_rd_chunk = 1;
-						break;
-					}
-				}
-				if (is_rd_chunk) {
+				uint64_t d_start = d->phys_start;
+				uint64_t d_end = d_start + (d->pages << 12);
+				if (d_start >= win_base && d_start < win_base + win_size) {
 					continue;
 				}
 				if ((d->type >= 1 && d->type <= 6) || d->type == 9 || d->type == 10) {
-					clean_dcache(d->phys_start, d_end);
+					/* Split ramdisk chunks were already cleaned slice-by-slice during USB download;
+					 * clip/skip any descriptor that overlaps a chunk (even if UEFI merged it). */
+					uint64_t seg_start = d_start, seg_end = d_end;
+					int skip = 0;
+					for (uint32_t ci = 0; ci < rd_chunk_count; ci++) {
+						uint64_t c_start = rd_chunk_pa[ci];
+						uint64_t c_end = c_start + rd_chunk_size[ci];
+						if (seg_end <= c_start || seg_start >= c_end) {
+							continue;
+						}
+						if (seg_start >= c_start && seg_end <= c_end) {
+							skip = 1;
+							break;
+						}
+						if (seg_start < c_start && seg_end <= c_end) {
+							seg_end = c_start;
+						} else if (seg_start >= c_start && seg_end > c_end) {
+							seg_start = c_end;
+						} else {
+							clean_dcache(seg_start, c_start);
+							seg_start = c_end;
+						}
+					}
+					if (!skip && seg_start < seg_end) {
+						clean_dcache(seg_start, seg_end);
+					}
 				}
 			}
 		}
 		uint64_t sp_now = (uint64_t)(uintptr_t)__builtin_frame_address(0);
 		clean_dcache(sp_now - 0x2000, sp_now + 0x2000);
 		flush_dcache(phys_base, top);
+		print("pre-handoff dcache sweep done (rd_chunks=%d)\n", (uint64_t)rd_chunk_count);
+		flush_log();
 		if (checkpoint == CHECKPOINT_SELFTEST) {
 			/* Do not enter the kernel at all: exercise only the return path. */
 			jump_to_kernel((uint64_t)(uintptr_t)&loader_return_stub, 0);

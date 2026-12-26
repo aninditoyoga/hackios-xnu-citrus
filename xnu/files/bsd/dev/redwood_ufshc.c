@@ -1338,12 +1338,17 @@ ufshc_citrus_standalone_init(void)
 	const uint32_t ucd_sz = 0x480;          /* aligned 128, > UCD_PRDT + 16 */
 	const uint32_t area_sz = ucd_off + SLOTS * ucd_sz;
 	const uint32_t alloc_sz = (area_sz + PAGE_MASK) & ~PAGE_MASK;
-	if (kmem_alloc_contig(kernel_map, &area_va, alloc_sz, 0xfff, 0, 0,
-	    KMA_ZERO | KMA_KOBJECT, VM_KERN_MEMORY_OSFMK) != KERN_SUCCESS) {
+	if (kmem_alloc_contig(kernel_map, &area_va, alloc_sz, PAGE_MASK, 0, 0,
+	    KMA_ZERO | KMA_KOBJECT | KMA_DATA, VM_KERN_MEMORY_IOKIT) != KERN_SUCCESS) {
 		hc_say("ufs: citrus native: kmem_alloc_contig(%u) failed\n", alloc_sz);
 		return false;
 	}
 	area_pa = kvtophys(area_va);
+	FlushPoC_DcacheRegion(area_va, alloc_sz);
+	hc_say("ufs: citrus native: DMA area va=%llx pa=%llx sz=%u\n", (uint64_t)area_va, area_pa, alloc_sz);
+	area_va = ml_io_map_unmappable((vm_offset_t)(area_pa & ~(uint64_t)PAGE_MASK),
+	    (vm_size_t)round_page((area_pa & PAGE_MASK) + alloc_sz), VM_WIMG_WCOMB) +
+	    (vm_offset_t)(area_pa & PAGE_MASK);
 	memset(&hc_loader, 0, sizeof(hc_loader));
 	hc_loader.hc_pa = UFSHC_PHYS_CITRUS;
 	hc_loader.area_pa = area_pa;

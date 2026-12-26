@@ -1358,11 +1358,33 @@ ufshc_citrus_standalone_init(void)
 	hc_loader.switched_in = &citrus_switched_in;
 	hc_loader.switched_out = &citrus_switched_out;
 	hc_loader.cnr_at_switch = &citrus_cnr_at_switch;
-	hc_area = area_va;
-	hc_list = (volatile uint32_t *)area_va;
-	hc_ucd = (uint8_t *)area_va + ucd_off;
-	hc_ucd_pa = area_pa + ucd_off;
-	hc_slots = 1;
+	hc_list_lo = (uint32_t)area_pa;
+	hc_list_hi = (uint32_t)(area_pa >> 32);
+	for (uint32_t i = 0; i < SLOTS; i++) {
+		struct hc_slot *s = &hc_slots[i];
+		struct hc_cmd c;
+
+		s->number = i;
+		s->utrd = (volatile uint32_t *)(area_va + 32 * i);
+		s->ucd = (volatile uint32_t *)(area_va + ucd_off + i * ucd_sz);
+		s->ucd_pa = area_pa + ucd_off + i * ucd_sz;
+		if (i == 1) {
+			vm_offset_t data = 0;
+			if (kmem_alloc_contig(kernel_map, &data, round_page(hc_slot_buffer), PAGE_MASK, 0, 0,
+			    KMA_KOBJECT | KMA_ZERO | KMA_DATA, VM_KERN_MEMORY_IOKIT) != KERN_SUCCESS) {
+				hc_say("ufs: citrus native: no memory for slot 1 buffer\n");
+				return false;
+			}
+			s->data = (uint8_t *)data;
+			s->data_pa = kvtophys(data);
+			FlushPoC_DcacheRegion(data, hc_slot_buffer);
+		}
+		hc_make_tur(&c, 0, (uint8_t)i);
+		if (hc_place(s, &c, 0) != 0) {
+			hc_say("ufs: citrus native: slot %u refused TUR\n", i);
+			return false;
+		}
+	}
 	hc_usable = true;
 	ufshc_set_luns(1u);
 	if (ufshc_switch_in(false) != 0) {

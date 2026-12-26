@@ -1457,6 +1457,19 @@ redwood_ufs_init(void)
 	uint32_t check = 0, made = 0;
 	vm_offset_t base;
 
+	if (PE_parse_boot_argn("ufs_citrus_probe", &check, sizeof(check)) && check == 1) {
+		vm_offset_t hc = ml_io_map(0x4804000ULL, 0x3000);
+		if (hc != 0) {
+			volatile uint32_t *r = (volatile uint32_t *)hc;
+			printf("ufs: citrus probe 0x4804000: CAP=%08x VER=%08x HCE=%08x HCS=%08x IS=%08x IE=%08x "
+			    "UTRLBA=%08x:%08x RSR=%08x DBR=%08x CNR=%08x\n",
+			    r[0x00 / 4], r[0x08 / 4], r[0x34 / 4], r[0x30 / 4], r[0x20 / 4], r[0x24 / 4],
+			    r[0x54 / 4], r[0x50 / 4], r[0x60 / 4], r[0x58 / 4], r[0x64 / 4]);
+		} else {
+			printf("ufs: citrus probe 0x4804000: ml_io_map failed\n");
+		}
+		check = 0;
+	}
 	if (!PE_parse_boot_argn("ufs_shared_pa", &pa, sizeof(pa)) || pa == 0) {
 		return;                 /* the loader was not asked for ufs=2: there is nothing to read through */
 	}

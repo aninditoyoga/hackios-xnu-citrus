@@ -1578,6 +1578,13 @@ ufs_survey(void)
 #define BLOCK_DARWIN_TYPE  { 0x7c3457ef, 0x0000, 0x11aa, { 0xaa, 0x11, 0x00, 0x30, 0x65, 0x43, 0xec, 0xac } }
 #define BLOCK_DARWIN_UNIQ  { 0xfd6854ad, 0x24aa, 0x4fc3, { 0x94, 0xfe, 0x29, 0x01, 0x16, 0x85, 0x8d, 0x68 } }
 
+/* citrus dual-boot: dedicated 16 GiB ios_data partition (sda13), writable from block 0 */
+#define BLOCK_IOS_DATA_WRITE_FIRST 0ULL
+#define BLOCK_IOS_DATA_FIRST       10307578ULL
+#define BLOCK_IOS_DATA_LAST        14501882ULL
+#define BLOCK_IOS_DATA_TYPE        { 0x0fc63daf, 0x8483, 0x4772, { 0x8e, 0x79, 0x3d, 0x69, 0xd8, 0x47, 0x7d, 0xe4 } }
+#define BLOCK_IOS_DATA_UNIQ        { 0x883d3939, 0xd514, 0x48ed, { 0xb6, 0x0c, 0xc6, 0x78, 0xd6, 0xe4, 0xaa, 0xfc } }
+
 /*
  * The partitions first, then the logical units they are on (BLOCK_PART_UNIT, named unit0, unit1,
  * ... in the order UEFI lists them). Each partition says which of those it is on and where it
@@ -1662,6 +1669,7 @@ static efi_block_io *block_bios[BLOCK_MAX_PARTS];
 static int block_enabled;
 static int block_write_requested;       /* ufs_write=1 on the command line */
 static int block_write_part = -1;       /* the only partition a write may reach; -1: none, writes refused */
+static uint64_t block_write_first = BLOCK_WRITE_FIRST;
 static uint64_t block_writes, block_writes_refused, block_write_bytes;
 
 /* the bytes of a device path before its end node */
@@ -1914,39 +1922,57 @@ block_tables(void)
  * is already in bp->name (ufs_name), in ASCII.
  */
 static int
-block_is_darwin(const efi_partition_info *info, const efi_block_io *bio, const struct loader_block_part *bp)
+block_is_writable_part(const efi_partition_info *info, const efi_block_io *bio,
+    const struct loader_block_part *bp, const char *name, const efi_guid *type,
+    const efi_guid *uniq, uint64_t first, uint64_t last, uint64_t write_first)
 {
-	static const efi_guid type = BLOCK_DARWIN_TYPE, uniq = BLOCK_DARWIN_UNIQ;
-	static const char name[] = "darwin";
 	const char *why = NULL;
 
-	for (unsigned i = 0; i < sizeof(name); i++) {
+	for (unsigned i = 0; ; i++) {
 		if (bp->name[i] != name[i]) {
 			return 0;               /* another partition: nothing to say about it */
 		}
+		if (name[i] == 0) {
+			break;
+		}
 	}
-	if (memcmp(&info->type_guid, &type, sizeof(type)) != 0) {
+	if (memcmp(&info->type_guid, type, sizeof(*type)) != 0) {
 		why = "its type GUID is not the one it had";
-	} else if (memcmp(&info->unique_guid, &uniq, sizeof(uniq)) != 0) {
+	} else if (memcmp(&info->unique_guid, uniq, sizeof(*uniq)) != 0) {
 		why = "its unique GUID is not the one it had";
-	} else if (info->start_lba != BLOCK_DARWIN_FIRST || info->end_lba != BLOCK_DARWIN_LAST) {
+	} else if (info->start_lba != first || info->end_lba != last) {
 		why = "it does not begin and end where it did";
 	} else if (bp->unit != 0) {
 		/* the first unit UEFI lists: this firmware's device paths say no logical unit number
 		 * (device_path_print finds no 3.19 node), so bp->lun is 0xff for every unit */
 		why = "it is not on the first logical unit";
-	} else if (bp->block_size != 4096 || bp->blocks != BLOCK_DARWIN_LAST - BLOCK_DARWIN_FIRST + 1) {
+	} else if (bp->block_size != 4096 || bp->blocks != last - first + 1) {
 		why = "its blocks are not what they were";
 	} else if (bio->media->read_only) {
 		why = "UEFI gives it out read only";
 	}
 	if (why != NULL) {
-		print("ufs: darwin: no write will be served: %s\n", why);
+		print("ufs: %s: no write will be served: %s\n", name, why);
 		return 0;
 	}
-	print("ufs: darwin (LBA %d..%d of unit 0): its blocks from %d on may be written this run\n",
-	    info->start_lba, info->end_lba, BLOCK_WRITE_FIRST);
+	block_write_first = write_first;
+	print("ufs: %s (LBA %d..%d of unit 0): its blocks from %d on may be written this run\n",
+	    name, info->start_lba, info->end_lba, write_first);
 	return 1;
+}
+
+static int
+block_is_darwin(const efi_partition_info *info, const efi_block_io *bio, const struct loader_block_part *bp)
+{
+	static const efi_guid darwin_type = BLOCK_DARWIN_TYPE, darwin_uniq = BLOCK_DARWIN_UNIQ;
+	static const efi_guid ios_data_type = BLOCK_IOS_DATA_TYPE, ios_data_uniq = BLOCK_IOS_DATA_UNIQ;
+
+	if (block_is_writable_part(info, bio, bp, "darwin", &darwin_type, &darwin_uniq,
+	    BLOCK_DARWIN_FIRST, BLOCK_DARWIN_LAST, BLOCK_WRITE_FIRST)) {
+		return 1;
+	}
+	return block_is_writable_part(info, bio, bp, "ios_data", &ios_data_type, &ios_data_uniq,
+	    BLOCK_IOS_DATA_FIRST, BLOCK_IOS_DATA_LAST, BLOCK_IOS_DATA_WRITE_FIRST);
 }
 
 static void
@@ -2068,7 +2094,7 @@ block_start(void)
 	block_writes = block_writes_refused = block_write_bytes = 0;
 	if (block_write_part >= 0) {
 		block_shared.write_part_plus_one = (uint32_t)block_write_part + 1;
-		block_shared.write_first = BLOCK_WRITE_FIRST;
+		block_shared.write_first = block_write_first;
 	}
 	block_shared.magic = BLOCK_MAGIC;
 	block_shared.version = BLOCK_VERSION;
@@ -2195,8 +2221,8 @@ block_poll(void)
 			s = 0x800000000000000FULL;      /* EFI_ACCESS_DENIED */
 			bytes = 0;
 		} else if (op == BLOCK_OP_WRITE) {
-			if (block_write_part < 0 || part != (uint32_t)block_write_part || lba < BLOCK_WRITE_FIRST) {
-				/* not darwin, or not past what the build writes from the computer: never */
+			if (block_write_part < 0 || part != (uint32_t)block_write_part || lba < block_write_first) {
+				/* not the offered writable partition, or before its allowed first block: never */
 				if (block_writes_refused++ < 8) {
 					print("ufs: a write of %d blocks from %d of %s: REFUSED\n", count, lba,
 					    block_shared.part[part].name);
@@ -2983,6 +3009,7 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
 	 * loader asked for (the loader stays resident across runs) */
 	block_write_requested = 0;
 	block_write_part = -1;
+	block_write_first = BLOCK_WRITE_FIRST;
 	for (const char *c = pi.cmdline; *c; c++) {
 		if (starts_with(c, "bootcpu=") && (c == pi.cmdline || c[-1] == ' ') && c[8] >= '0' && c[8] <= '7') {
 			kernel_mpidr = plat_core_mpidr(PLAT, c[8] - '0');

@@ -79,6 +79,11 @@ extern void FlushPoC_DcacheRegion(vm_offset_t va, size_t length);   /* osfmk/arm
 #define UFS_DARWIN_FIRST   25374720ULL                 /* its first LBA on the unit, as the GPT has it */
 #define UFS_DARWIN_BLOCKS  5242875ULL
 
+/* citrus dual-boot: dedicated 16 GiB ios_data partition (sda13), writable from block 0 */
+#define UFS_IOS_DATA_WRITE_FIRST 0ULL
+#define UFS_IOS_DATA_FIRST       10307578ULL
+#define UFS_IOS_DATA_BLOCKS      4194305ULL
+
 struct loader_block_part {
 	char name[36];
 	uint32_t block_size;
@@ -204,6 +209,7 @@ static int ufs_var_busy_pid;
 
 /* ufs_write=1 and the one partition it is for: everything else answers EROFS as it always did */
 static int ufs_write_part = -1;
+static uint64_t ufs_write_first = UFS_WRITE_FIRST;
 static volatile bool ufs_write_busy;            /* a write of ours has this kernel's list out: not a failure */
 static bool ufs_write_out, ufs_write_was_native;        /* the list is out for writing, and was in before */
 static uint64_t ufs_writes, ufs_write_bytes, ufs_write_errors, ufs_write_refused;
@@ -576,9 +582,9 @@ ufs_write(uint32_t part, uint64_t offset, const uint8_t *src, uint64_t len)
 	if (len == 0 || offset % nbs != 0 || len % nbs != 0) {
 		return EINVAL;          /* whole blocks only: nothing is read before a write */
 	}
-	if (offset / nbs < UFS_WRITE_FIRST || offset > ufs_part_bytes(part) ||
+	if (offset / nbs < ufs_write_first || offset > ufs_part_bytes(part) ||
 	    len > ufs_part_bytes(part) - offset) {
-		/* the iOS volume, the cryptexes, and anything past the partition's end: never */
+		/* protected blocks and anything past the partition's end: never */
 		ufs_write_refused++;
 		return EROFS;
 	}
@@ -1074,6 +1080,12 @@ ufs_native_map(bool all_units)
 {
 	uint8_t *mine = kalloc_data(4096, Z_WAITOK), *theirs = kalloc_data(BLOCK_MAX_UNITS * 4096, Z_WAITOK);
 	uint32_t units[BLOCK_MAX_UNITS], n = 0, mask = 0, darwin = ufs_entry("darwin");
+	if (darwin == BLOCK_MAX_PARTS) {
+		darwin = ufs_entry("ios_sys");
+	}
+	if (darwin == BLOCK_MAX_PARTS) {
+		darwin = ufs_entry("ios_data");
+	}
 	bool good = mine != NULL && theirs != NULL;
 
 	memset(ufs_lun, 0xff, sizeof(ufs_lun));
@@ -1500,18 +1512,30 @@ redwood_ufs_init(void)
 	if (PE_parse_boot_argn("ufs_write", &check, sizeof(check)) && check == 1) {
 		uint32_t offered = ufs_page->write_part_plus_one;
 
-		if (offered == 0 || offered > ufs_parts || ufs_page->write_first != UFS_WRITE_FIRST) {
+		if (offered == 0 || offered > ufs_parts) {
 			printf("ufs: the loader offers no partition to write into (ufs_write=1 on its command "
 			    "line too, and a loader that knows about writes)\n");
 		}
 		for (uint32_t i = 0; offered != 0 && i < ufs_parts; i++) {
+			const char *name = (const char *)ufs_page->part[i].name;
 			const char *why = NULL;
+			uint64_t exp_first = 0, exp_blocks = 0, exp_write_first = 0;
 
-			if (strncmp((const char *)ufs_page->part[i].name, "darwin", 7) != 0) {
+			if (strncmp(name, "darwin", 7) == 0) {
+				exp_first = UFS_DARWIN_FIRST;
+				exp_blocks = UFS_DARWIN_BLOCKS;
+				exp_write_first = UFS_WRITE_FIRST;
+			} else if (strncmp(name, "ios_data", 9) == 0) {
+				exp_first = UFS_IOS_DATA_FIRST;
+				exp_blocks = UFS_IOS_DATA_BLOCKS;
+				exp_write_first = UFS_IOS_DATA_WRITE_FIRST;
+			} else {
 				continue;
 			}
 			if (i != offered - 1) {
 				why = "the loader offers another partition";
+			} else if (ufs_page->write_first != exp_write_first) {
+				why = "the loader offered a different write_first offset";
 			} else if (ufs_page->part[i].flags & BLOCK_PART_UNIT) {
 				why = "it is a whole logical unit, not the partition";
 			} else if (ufs_page->part[i].unit != 0) {
@@ -1519,25 +1543,27 @@ redwood_ufs_init(void)
 				 * has compared with the loader's reads; the device path this firmware gives
 				 * says no logical unit number at all, so part[].lun is 0xff for every unit */
 				why = "it is not on the first logical unit";
-			} else if (ufs_page->part[i].start_lba != UFS_DARWIN_FIRST) {
+			} else if (ufs_page->part[i].start_lba != exp_first) {
 				why = "it does not begin where it did";
-			} else if (ufs_page->part[i].blocks != UFS_DARWIN_BLOCKS) {
+			} else if (ufs_page->part[i].blocks != exp_blocks) {
 				why = "it is not the size it was";
 			} else if (ufs_page->part[i].block_size != 4096) {
 				why = "its blocks are not 4096 bytes";
 			}
 			if (why != NULL) {
-				printf("ufs: darwin: no write will be asked for: %s\n", why);
+				printf("ufs: %s: no write will be asked for: %s\n", name, why);
 				continue;
 			}
 			ufs_write_part = (int)i;
+			ufs_write_first = exp_write_first;
 		}
 		if (ufs_write_part >= 0) {
-			printf("ufs: /dev/rufs_darwin takes writes, whole blocks from %llu on (%llu MB of it); "
-			    "everything else of the storage is read only\n", UFS_WRITE_FIRST,
-			    (UFS_DARWIN_BLOCKS - UFS_WRITE_FIRST) * 4096 >> 20);
+			printf("ufs: /dev/rufs_%s takes writes, whole blocks from %llu on (%llu MB of it); "
+			    "everything else of the storage is read only\n",
+			    (const char *)ufs_page->part[ufs_write_part].name, ufs_write_first,
+			    (ufs_page->part[ufs_write_part].blocks - ufs_write_first) * 4096 >> 20);
 		} else {
-			printf("ufs: nothing takes writes: darwin is not among the partitions\n");
+			printf("ufs: nothing takes writes: neither darwin nor ios_data is among the partitions\n");
 		}
 	}
 

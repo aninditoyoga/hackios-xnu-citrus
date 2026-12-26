@@ -967,7 +967,7 @@ ufshc_switch_in(bool prove)
 	istate = ml_set_interrupts_enabled(FALSE);
 	if (*hc_loader.take_back != 0) {
 		no = "the loader has taken the controller back";
-	} else {
+	} else if (hc_uefi_list != NULL) {
 		no = hc_uefi_slot0(uefi_upiu, &uefi_dw0);
 	}
 	lo = hc_read(UFSHC_UTRLBA);

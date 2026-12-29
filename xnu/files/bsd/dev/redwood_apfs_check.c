@@ -1801,6 +1801,10 @@ apfs_volume_mount(void)
 		return;
 	}
 	(void)PE_parse_boot_arg_str("apfs_volume_at", at, sizeof(at));
+	if (at[0] == '/' && at[1] == '\0') {
+		printf("apfs: refusing kernel_mount over / (use apfs_volume_at=/ios or mountroot)\n");
+		return;
+	}
 	snprintf(path, sizeof(path), "/dev/%s", dev);
 	/* a node devfs_make_node() has just made is not in /dev at once (see apfs_check_thread) */
 	for (tries = 0; tries < 100; tries++) {

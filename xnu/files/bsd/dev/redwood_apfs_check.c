@@ -1797,6 +1797,21 @@ apfs_volume_mount(void)
 	vnode_t vp = NULLVP;
 	int error, tries;
 
+	uint32_t ufs_root = 0;
+
+	if (PE_parse_boot_argn("ufs_root", &ufs_root, sizeof(ufs_root)) && ufs_root == 1) {
+		vnode_t mdvp = NULLVP;
+		for (tries = 0; tries < 50; tries++) {
+			if (vnode_lookup("/dev/md0", 0, &mdvp, ctx) == 0) {
+				vnode_put(mdvp);
+				break;
+			}
+			delay_for_interval(20, NSEC_PER_MSEC);
+		}
+		error = kernel_mount("apfs", NULLVP, NULLVP, "/redwood", "/dev/md0", 0,
+		    MNT_RDONLY | MNT_NOSUID | MNT_NODEV, KERNEL_MOUNT_NOAUTH, ctx);
+		printf("apfs: ufs_root=1 mount /dev/md0 on /redwood: %d\n", error);
+	}
 	if (!PE_parse_boot_arg_str("apfs_volume", dev, sizeof(dev)) || dev[0] == '\0') {
 		return;
 	}

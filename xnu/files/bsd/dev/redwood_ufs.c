@@ -584,7 +584,7 @@ ufs_write(uint32_t part, uint64_t offset, const uint8_t *src, uint64_t len)
 		ufs_write_refused++;
 		return EROFS;
 	}
-	nbs = ufs_page->part[part].block_size;
+	nbs = (ufs_page != NULL) ? ufs_page->part[part].block_size : 4096;
 	if (len == 0 || offset % nbs != 0 || len % nbs != 0) {
 		return EINVAL;          /* whole blocks only: nothing is read before a write */
 	}
@@ -658,7 +658,8 @@ ufs_write_restore(void)
 static int
 ufs_open(dev_t dev, int flags, __unused int devtype, __unused proc_t p)
 {
-	if (!ufs_ready || (uint32_t)minor(dev) >= ufs_parts || (ufs_page->part[minor(dev)].flags & BLOCK_PART_UNIT)) {
+	if (!ufs_ready || (uint32_t)minor(dev) >= ufs_parts ||
+	    (ufs_page != NULL && (ufs_page->part[minor(dev)].flags & BLOCK_PART_UNIT))) {
 		return ENXIO;
 	}
 	if (flags & FWRITE) {
@@ -740,7 +741,7 @@ ufs_ioctl(dev_t dev, u_long cmd, caddr_t data, __unused int fflag, __unused proc
 	if (!ufs_ready || part >= ufs_parts) {
 		return ENXIO;
 	}
-	native = ufs_page->part[part].block_size;
+	native = (ufs_page != NULL) ? ufs_page->part[part].block_size : 4096;
 	switch (cmd) {
 	case DKIOCGETBLOCKSIZE:
 		*(uint32_t *)data = ufs_bsize[part];
@@ -847,7 +848,7 @@ ufs_cwrite(dev_t dev, struct uio *uio, __unused int ioflag)
 		ufs_write_refused++;
 		return EPERM;
 	}
-	nbs = ufs_page->part[part].block_size;
+	nbs = (ufs_page != NULL) ? ufs_page->part[part].block_size : 4096;
 	if (uio_offset(uio) < 0 || (uint64_t)uio_offset(uio) % nbs != 0 || (uint64_t)uio_resid(uio) % nbs != 0) {
 		return EINVAL;
 	}

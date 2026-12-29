@@ -3186,13 +3186,45 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
 				ba->commandLine[n++] = hex[(citrus_dma_pa >> shift) & 0xf];
 			}
 			if (n < BOOT_LINE_LENGTH - 1) ba->commandLine[n++] = ' ';
-			int do_nop = 0;
+			int do_iommu = 0, do_nop = 0;
 			for (const char *p = pi.cmdline; *p; p++) {
+				if (p[0]=='u' && p[1]=='f' && p[2]=='s' && p[3]=='_' &&
+				    p[4]=='l' && p[5]=='d' && p[6]=='r' && p[7]=='_' &&
+				    p[8]=='i' && p[9]=='o' && p[10]=='m' && p[11]=='m' &&
+				    p[12]=='u' && p[13]=='=' && p[14]=='1') {
+					do_iommu = 1;
+				}
 				if (p[0]=='u' && p[1]=='f' && p[2]=='s' && p[3]=='_' &&
 				    p[4]=='l' && p[5]=='d' && p[6]=='r' && p[7]=='_' &&
 				    p[8]=='n' && p[9]=='o' && p[10]=='p' && p[11]=='=' && p[12]=='1') {
 					do_nop = 1;
-					break;
+				}
+			}
+			if (do_iommu) {
+				static const struct efi_guid hal_iommu_guid = {
+					0x54b6d3b4u, 0x5d33u, 0x4f91u,
+					{ 0x86, 0x00, 0x6c, 0x41, 0xd5, 0xde, 0xb1, 0x9a }
+				};
+				void *proto = 0;
+				uint64_t st = BS->locate_protocol(&hal_iommu_guid, 0, &proto);
+				print("ufs: ldr iommu locate=%x proto=%x\n", st, (uint64_t)(uintptr_t)proto);
+				if (!EFI_ERROR(st) && proto != 0) {
+					void **p_vt = (void **)proto;
+					void **fp = 0;
+					typedef uint64_t (*get_fp_t)(void **);
+					typedef uint32_t (*dom_create_t)(void **);
+					typedef uint32_t (*dom_cfg_t)(void *, uint32_t);
+					typedef uint32_t (*dom_attach_t)(void *, const char *, uint32_t, uint32_t);
+					((get_fp_t)p_vt[1])((void **)&fp);
+					print("ufs: ldr iommu fptable=%x\n", (uint64_t)(uintptr_t)fp);
+					if (fp != 0) {
+						void *dom = 0;
+						uint32_t r1 = ((dom_create_t)fp[0])(&dom);
+						uint32_t r2 = r1 ? 0xffffffffu : ((dom_cfg_t)fp[8])(dom, 0);
+						uint32_t r3 = (r1 || r2) ? 0xffffffffu : ((dom_attach_t)fp[2])(dom, "\\_SB_.UFS0", 0, 0);
+						print("ufs: ldr iommu dom=%x create=%x cfg=%x attach=%x\n",
+						    (uint64_t)(uintptr_t)dom, r1, r2, r3);
+					}
 				}
 			}
 			if (do_nop) {

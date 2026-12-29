@@ -499,6 +499,9 @@ geni_transfer(const uint8_t *tx, uint8_t *rx, uint32_t length, bool more)
 	}
 
 	wr(GENI_M_IRQ_CLEAR, 0xffffffff);
+	for (int i = 0; i < 64 && (rd(GENI_RX_FIFO_STATUS) & 0x01ffffff); i++) {
+		(void)rd(GENI_RX_FIFO);
+	}
 	wr(SPI_TX_TRANS_LEN, length);
 	wr(SPI_RX_TRANS_LEN, tx_only ? 0 : length);
 	wr(GENI_M_CMD0, (tx_only ? SPI_TX_ONLY : SPI_FULL_DUPLEX) | (more ? M_PARAM_FRAGMENT : 0));

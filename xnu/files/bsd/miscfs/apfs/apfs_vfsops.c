@@ -1216,7 +1216,12 @@ apfs_mountroot(mount_t mp, vnode_t devvp, vfs_context_t ctx)
 		redwood_ufs_init();
 		if (ufs_bmajor >= 0 && bdevvp(makedev(ufs_bmajor, 0), &ufs_vp) == 0 && ufs_vp != NULLVP) {
 			printf("apfs: ufs_root=1 mounting bdev(%d,0) /dev/ufs_ios_sys as /\n", ufs_bmajor);
-			return apfs_mount_common(mp, ufs_vp, ctx, c, v);
+			int err = apfs_mount_common(mp, ufs_vp, ctx, c, v);
+			if (err == 0 && devvp != NULLVP) {
+				/* release md0 so apfs_volume_mount() can mount /dev/md0 on /redwood */
+				(void)VNOP_CLOSE(devvp, FREAD, ctx);
+			}
+			return err;
 		}
 		printf("apfs: ufs_root=1 bdevvp(%d,0) failed, falling back to md0\n", ufs_bmajor);
 	}

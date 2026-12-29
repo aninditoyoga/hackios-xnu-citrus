@@ -1227,6 +1227,21 @@ nvt_host_download(const uint8_t *fw, uint32_t fwsize, const char *name)
 			geni_spi_hz(nvt_spi_hz);
 			geni_spi_mode(0);
 			nvt_page_set = nvt_set_page(nvt_event_buf);
+			{
+				uint8_t st[8];
+
+				memset(st, 0, sizeof(st));
+				st[0] = NVT_EVENT_MAP_RESET;
+				if (nvt_read(st, 6)) {
+					printf("citrus-touch: Novatek state@init (0x60): %02x %02x %02x %02x %02x\n",
+					    st[1], st[2], st[3], st[4], st[5]);
+				}
+				memset(st, 0, sizeof(st));
+				st[0] = NVT_EVENT_MAP_HOST_CMD;
+				if (nvt_read(st, 2)) {
+					printf("citrus-touch: Novatek host_cmd@init (0x50): %02x\n", st[1]);
+				}
+			}
 			return true;
 		}
 		printf("citrus-touch: Novatek %s download attempt %d did not reach reset %#x\n",

@@ -1458,9 +1458,15 @@ SYSCTL_QUAD(_kern_redwood, OID_AUTO, ufs_native_fallbacks, CTLFLAG_RD | CTLFLAG_
 void
 redwood_ufs_init(void)
 {
+	static bool ufs_init_done;
 	uint64_t pa = 0, buffer_pa;
 	uint32_t check = 0, made = 0;
 	vm_offset_t base;
+
+	if (ufs_init_done) {
+		return;
+	}
+	ufs_init_done = true;
 
 	if (PE_parse_boot_argn("ufs_citrus_probe", &check, sizeof(check)) && check == 1) {
 		vm_offset_t hc = ml_io_map(0x4804000ULL, 0x3000);

@@ -1987,6 +1987,24 @@ touch_thread(__unused void *parameter, __unused wait_result_t result)
 									chg_logged++;
 								}
 							}
+							if (stats.reports == 1 || stats.reports == 500) {
+								uint8_t st[8];
+
+								nvt_set_page(nvt_event_buf | NVT_EVENT_MAP_RESET);
+								memset(st, 0, sizeof(st));
+								st[0] = NVT_EVENT_MAP_RESET;
+								if (nvt_read(st, 6)) {
+									printf("citrus-touch: Novatek state@%u (0x60): %02x %02x %02x %02x %02x\n",
+									    stats.reports, st[1], st[2], st[3], st[4], st[5]);
+								}
+								memset(st, 0, sizeof(st));
+								st[0] = NVT_EVENT_MAP_HOST_CMD;
+								if (nvt_read(st, 2)) {
+									printf("citrus-touch: Novatek host_cmd@%u (0x50): %02x\n",
+									    stats.reports, st[1]);
+								}
+								nvt_set_page(nvt_event_buf);
+							}
 							if (chg) {
 								memcpy(last_rpt, report, 16);
 								have_rpt = true;

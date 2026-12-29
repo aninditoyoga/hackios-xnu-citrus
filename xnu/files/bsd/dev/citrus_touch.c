@@ -1204,6 +1204,17 @@ nvt_host_download(const uint8_t *fw, uint32_t fwsize, const char *name)
 
 			/* Give FW a moment to settle instead of hammering SPI with 50x 0xA3 polls */
 			sleep_ms(50);
+			{
+				uint8_t st[8];
+
+				nvt_set_page(nvt_event_buf | NVT_EVENT_MAP_RESET);
+				memset(st, 0, sizeof(st));
+				st[0] = NVT_EVENT_MAP_RESET;
+				if (nvt_read(st, 6)) {
+					printf("citrus-touch: Novatek state@post_50ms (0x60): %02x %02x %02x %02x %02x\n",
+					    st[1], st[2], st[3], st[4], st[5]);
+				}
+			}
 			nvt_set_page(nvt_event_buf | NVT_EVENT_MAP_FWINFO);
 			memset(info, 0, sizeof(info));
 			info[0] = NVT_EVENT_MAP_FWINFO;

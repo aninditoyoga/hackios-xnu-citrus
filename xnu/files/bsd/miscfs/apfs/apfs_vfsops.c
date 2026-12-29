@@ -1273,6 +1273,14 @@ apfs_mount(mount_t mp, vnode_t devvp, user_addr_t data, vfs_context_t ctx)
 	}
 	/* "DEVICE[,c=N][,v=M]": the container (from 0) and the volume (by index) */
 	if (error == 0) {
+		uint32_t ufs_root = 0;
+
+		if (strcmp(path, "/dev/md1") == 0 &&
+		    PE_parse_boot_argn("ufs_root", &ufs_root, sizeof(ufs_root)) && ufs_root == 1) {
+			/* stage0 mounts /dev/md1 on /redwood; with ufs_root=1, root-oslog.apfs is /dev/md0 */
+			printf("apfs: ufs_root=1 redirecting /dev/md1 -> /dev/md0 for /redwood\n");
+			strlcpy(path, "/dev/md0", MAXPATHLEN);
+		}
 		char *opt = strchr(path, ',');
 
 		while (opt != NULL) {

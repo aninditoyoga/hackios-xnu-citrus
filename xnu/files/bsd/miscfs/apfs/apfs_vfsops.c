@@ -1218,8 +1218,15 @@ apfs_mountroot(mount_t mp, vnode_t devvp, vfs_context_t ctx)
 			printf("apfs: ufs_root=1 mounting bdev(%d,0) /dev/ufs_ios_sys as /\n", ufs_bmajor);
 			int err = apfs_mount_common(mp, ufs_vp, ctx, c, v);
 			if (err == 0 && devvp != NULLVP) {
-				/* release md0 so apfs_volume_mount() can mount /dev/md0 on /redwood */
+				/* switch rootdev/rootvp from md0 to ufs_ios_sys and release md0 for /redwood */
+				extern dev_t rootdev;
+				extern vnode_t rootvp;
+				rootdev = makedev(ufs_bmajor, 0);
+				rootvp = ufs_vp;
 				(void)VNOP_CLOSE(devvp, FREAD, ctx);
+				vnode_lock_spin(devvp);
+				devvp->v_specflags &= ~SI_MOUNTEDON;
+				vnode_unlock(devvp);
 			}
 			return err;
 		}

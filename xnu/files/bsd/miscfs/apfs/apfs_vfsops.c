@@ -1203,11 +1203,27 @@ apfs_mount_common(mount_t mp, vnode_t devvp, vfs_context_t ctx, uint32_t contain
 int
 apfs_mountroot(mount_t mp, vnode_t devvp, vfs_context_t ctx)
 {
-	uint32_t c = 0;
+	uint32_t c = 0, ufs_root = 0;
 	int v = -1;
 
 	(void)PE_parse_boot_argn("apfs_root_c", &c, sizeof(c));
 	(void)PE_parse_boot_argn("apfs_root_v", &v, sizeof(v));
+	if (PE_parse_boot_argn("ufs_root", &ufs_root, sizeof(ufs_root)) && ufs_root == 1) {
+		extern void redwood_ufs_init(void);
+		vnode_t ufs_vp = NULLVP;
+
+		redwood_ufs_init();
+		for (int tries = 0; tries < 50; tries++) {
+			if (vnode_lookup("/dev/ufs_ios_sys", 0, &ufs_vp, ctx) == 0 && ufs_vp != NULLVP) {
+				printf("apfs: ufs_root=1 mounting /dev/ufs_ios_sys as /\n");
+				int err = apfs_mount_common(mp, ufs_vp, ctx, c, v);
+				vnode_put(ufs_vp);
+				return err;
+			}
+			delay_for_interval(20, NSEC_PER_MSEC);
+		}
+		printf("apfs: ufs_root=1 could not find /dev/ufs_ios_sys, falling back to md0\n");
+	}
 	return apfs_mount_common(mp, devvp, ctx, c, v);
 }
 

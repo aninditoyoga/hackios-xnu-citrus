@@ -56,6 +56,7 @@
   INF Binaries/citrus/QcomPkg/Drivers/PlatformInfoDxe/PlatformInfoDxe.inf
   INF Binaries/citrus/QcomPkg/Drivers/ButtonsDxe/ButtonsDxe.inf
   INF Binaries/citrus/QcomPkg/Drivers/PmicDxe/PmicDxeLa.inf
+  INF Binaries/citrus/QcomPkg/Drivers/UFSDxe/UFSDxe.inf
   INF Binaries/citrus/QcomPkg/Drivers/UsbPwrCtrlDxe/UsbPwrCtrlDxe.inf
   INF Binaries/citrus/QcomPkg/Drivers/AdcDxe/AdcDxe.inf
   INF Binaries/citrus/QcomPkg/Drivers/TsensDxe/TsensDxe.inf

@@ -3201,12 +3201,12 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
 				}
 			}
 			if (do_iommu) {
-				static const struct efi_guid hal_iommu_guid = {
-					0x54b6d3b4u, 0x5d33u, 0x4f91u,
-					{ 0x86, 0x00, 0x6c, 0x41, 0xd5, 0xde, 0xb1, 0x9a }
+				static const uint8_t hal_iommu_guid[16] = {
+					0xb4, 0xd3, 0xb6, 0x54, 0x33, 0x5d, 0x91, 0x4f,
+					0x86, 0x00, 0x6c, 0x41, 0xd5, 0xde, 0xb1, 0x9a
 				};
 				void *proto = 0;
-				uint64_t st = BS->locate_protocol(&hal_iommu_guid, 0, &proto);
+				uint64_t st = BS->locate_protocol(hal_iommu_guid, 0, &proto);
 				print("ufs: ldr iommu locate=%x proto=%x\n", st, (uint64_t)(uintptr_t)proto);
 				if (!EFI_ERROR(st) && proto != 0) {
 					void **p_vt = (void **)proto;

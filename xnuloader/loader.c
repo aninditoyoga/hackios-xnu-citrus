@@ -3245,7 +3245,7 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
 				uint32_t spun = 0;
 				while ((hc[0x58 / 4] & 1u) && spun < 2000000u) spun++;
 				__asm__ volatile ("dsb sy" ::: "memory");
-				print("ufs: ldr NOP_OUT done spun=%u DBR=%x IS=%x HCS=%x OCS=%x\n",
+				print("ufs: ldr NOP_OUT done spun=%x DBR=%x IS=%x HCS=%x OCS=%x\n",
 				    spun, hc[0x58 / 4], hc[0x20 / 4], hc[0x30 / 4], u0[2]);
 				hc[0x50 / 4] = old_lo;
 				hc[0x54 / 4] = old_hi;

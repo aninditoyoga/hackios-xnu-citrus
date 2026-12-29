@@ -168,6 +168,7 @@ static uint64_t ufs_last_end;
  */
 static uint8_t ufs_lun[BLOCK_MAX_PARTS];         /* 0xff: not known, read through the loader */
 static uint64_t ufs_lun_offset[BLOCK_MAX_PARTS];
+static uint64_t ufs_standalone_bytes[BLOCK_MAX_PARTS];
 static bool ufs_native_mapped;
 static uint32_t ufs_native_luns;                /* how many units are mapped (LUN 0..n-1) */
 static volatile bool ufs_native_on;
@@ -444,6 +445,9 @@ redwood_ufs_report(const char *when)
 static uint64_t
 ufs_part_bytes(uint32_t part)
 {
+	if (ufs_page == NULL) {
+		return (part < BLOCK_MAX_PARTS) ? ufs_standalone_bytes[part] : 0;
+	}
 	return ufs_page->part[part].blocks * ufs_page->part[part].block_size;
 }
 
@@ -1590,7 +1594,38 @@ redwood_ufs_init(void)
 		check = 0;
 	}
 	if (PE_parse_boot_argn("ufs_citrus_native", &check, sizeof(check)) && check != 0) {
-		(void)ufshc_citrus_standalone_init(check);
+		bool ok = ufshc_citrus_standalone_init(check);
+		if (ok && check == 1 && !PE_parse_boot_argn("ufs_shared_pa", &pa, sizeof(pa))) {
+			/* Register citrus GPT partitions directly through native ufshc_read() */
+			ufs_lun[0] = 0;
+			ufs_lun_offset[0] = 9259002ULL * 4096ULL;       /* ios_sys (sda12) */
+			ufs_standalone_bytes[0] = 1048576ULL * 4096ULL; /* 4.0 GiB */
+			ufs_bsize[0] = 4096;
+
+			ufs_lun[1] = 0;
+			ufs_lun_offset[1] = 10307578ULL * 4096ULL;      /* ios_data (sda13) */
+			ufs_standalone_bytes[1] = 4194305ULL * 4096ULL; /* 16.0 GiB */
+			ufs_bsize[1] = 4096;
+
+			ufs_parts = 2;
+			ufs_buffer_size = 4096;
+			ufs_native_luns = 1;
+			ufs_native_mapped = true;
+			ufs_native_on = true;
+			ufs_bmajor = bdevsw_add(-1, &ufs_bdevsw);
+			ufs_cmajor = ufs_bmajor < 0 ? -1 : cdevsw_add_with_bdev(-1, &ufs_cdevsw, ufs_bmajor);
+			if (ufs_cmajor >= 0) {
+				(void)devfs_make_node(makedev(ufs_bmajor, 0), DEVFS_BLOCK, UID_ROOT, GID_OPERATOR, 0640, "ufs_ios_sys");
+				(void)devfs_make_node(makedev(ufs_cmajor, 0), DEVFS_CHAR,  UID_ROOT, GID_OPERATOR, 0640, "rufs_ios_sys");
+				(void)devfs_make_node(makedev(ufs_bmajor, 1), DEVFS_BLOCK, UID_ROOT, GID_OPERATOR, 0640, "ufs_ios_data");
+				(void)devfs_make_node(makedev(ufs_cmajor, 1), DEVFS_CHAR,  UID_ROOT, GID_OPERATOR, 0640, "rufs_ios_data");
+				ufs_ready = true;
+				printf("ufs: citrus native registered /dev/ufs_ios_sys (ro, 4 GiB) and /dev/rufs_ios_data (16 GiB)\n");
+			} else {
+				printf("ufs: citrus native: no device numbers\n");
+			}
+			return;
+		}
 		check = 0;
 	}
 	if (!PE_parse_boot_argn("ufs_shared_pa", &pa, sizeof(pa)) || pa == 0) {

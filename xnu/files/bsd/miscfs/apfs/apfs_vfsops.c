@@ -1224,9 +1224,7 @@ apfs_mountroot(mount_t mp, vnode_t devvp, vfs_context_t ctx)
 				rootdev = makedev(ufs_bmajor, 0);
 				rootvp = ufs_vp;
 				(void)VNOP_CLOSE(devvp, FREAD, ctx);
-				vnode_lock_spin(devvp);
-				devvp->v_specflags &= ~SI_MOUNTEDON;
-				vnode_unlock(devvp);
+				vnode_clearmountedon(devvp);
 			}
 			return err;
 		}

@@ -1469,6 +1469,17 @@ redwood_ufs_init(void)
 		} else {
 			printf("ufs: citrus probe 0x4804000: ml_io_map failed\n");
 		}
+		vm_offset_t gcc = ml_io_map(0x01445000ULL, 0x1000);
+		if (gcc != 0) {
+			volatile uint32_t *g = (volatile uint32_t *)gcc;
+			for (uint32_t off = 0; off <= 0x80; off += 0x10) {
+				printf("ufs: citrus gcc %#07x: %08x %08x %08x %08x\n",
+				    0x01445000u + off, g[off / 4], g[(off + 4) / 4],
+				    g[(off + 8) / 4], g[(off + 12) / 4]);
+			}
+		} else {
+			printf("ufs: citrus gcc 0x01445000: ml_io_map failed\n");
+		}
 		check = 0;
 	}
 	if (PE_parse_boot_argn("ufs_smmu_probe", &check, sizeof(check)) && check == 1) {

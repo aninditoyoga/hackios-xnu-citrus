@@ -1480,7 +1480,8 @@ ufshc_citrus_standalone_init(uint32_t mode)
 		return true;
 	}
 	gpt = kalloc_data(4096, Z_WAITOK | Z_ZERO);
-	if (gpt != NULL && ufshc_read(0, 4096, gpt, 4096) == 0 && memcmp(gpt, "EFI PART", 8) == 0) {
+	int gret = (gpt != NULL) ? ufshc_read(0, 4096, gpt, 4096) : -1;
+	if (gpt != NULL && gret == 0 && memcmp(gpt, "EFI PART", 8) == 0) {
 		uint64_t entries_lba = 0;
 		uint32_t num_entries = 0, entry_sz = 0;
 		memcpy(&entries_lba, gpt + 72, 8);
@@ -1513,6 +1514,11 @@ ufshc_citrus_standalone_init(uint32_t mode)
 			}
 		}
 	} else {
+		volatile uint32_t *u1 = hc_slots[1].utrd;
+		hc_say("ufs: citrus native: GPT fail ret=%d DBR=%08x IS=%08x HCS=%08x OCS=%08x bytes=%02x %02x %02x %02x %02x %02x %02x %02x\n",
+		    gret, hc_read(UFSHC_UTRLDBR), hc_read(UFSHC_IS), hc_read(UFSHC_HCS), u1[2],
+		    gpt ? gpt[0] : 0, gpt ? gpt[1] : 0, gpt ? gpt[2] : 0, gpt ? gpt[3] : 0,
+		    gpt ? gpt[4] : 0, gpt ? gpt[5] : 0, gpt ? gpt[6] : 0, gpt ? gpt[7] : 0);
 		hc_say("ufs: citrus native: reading GPT header failed\n");
 	}
 	if (gpt != NULL) {

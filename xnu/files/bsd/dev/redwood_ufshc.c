@@ -1426,6 +1426,7 @@ ufshc_citrus_standalone_init(uint32_t mode)
 	}
 	hc_free = 1u << 1;
 	hc_usable = true;
+	hc_spin_us = 100000;   /* poll DBR directly for up to 100 ms in standalone mode */
 	hc_say("ufs: citrus native: slots ready, calling ufshc_switch_in\n");
 	ufshc_set_luns(1u);
 	if (ufshc_switch_in(false) != 0) {
@@ -1515,10 +1516,15 @@ ufshc_citrus_standalone_init(uint32_t mode)
 		}
 	} else {
 		volatile uint32_t *u1 = hc_slots[1].utrd;
+		const uint8_t *d1 = hc_slots[1].data;
 		hc_say("ufs: citrus native: GPT fail ret=%d DBR=%08x IS=%08x HCS=%08x OCS=%08x bytes=%02x %02x %02x %02x %02x %02x %02x %02x\n",
 		    gret, hc_read(UFSHC_UTRLDBR), hc_read(UFSHC_IS), hc_read(UFSHC_HCS), u1[2],
 		    gpt ? gpt[0] : 0, gpt ? gpt[1] : 0, gpt ? gpt[2] : 0, gpt ? gpt[3] : 0,
 		    gpt ? gpt[4] : 0, gpt ? gpt[5] : 0, gpt ? gpt[6] : 0, gpt ? gpt[7] : 0);
+		if (d1 != NULL) {
+			hc_say("ufs: citrus native: slot1 data[0..7]=%02x %02x %02x %02x %02x %02x %02x %02x\n",
+			    d1[0], d1[1], d1[2], d1[3], d1[4], d1[5], d1[6], d1[7]);
+		}
 		hc_say("ufs: citrus native: reading GPT header failed\n");
 	}
 	if (gpt != NULL) {

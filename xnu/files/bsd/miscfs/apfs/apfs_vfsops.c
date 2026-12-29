@@ -1210,19 +1210,15 @@ apfs_mountroot(mount_t mp, vnode_t devvp, vfs_context_t ctx)
 	(void)PE_parse_boot_argn("apfs_root_v", &v, sizeof(v));
 	if (PE_parse_boot_argn("ufs_root", &ufs_root, sizeof(ufs_root)) && ufs_root == 1) {
 		extern void redwood_ufs_init(void);
+		extern int ufs_bmajor;
 		vnode_t ufs_vp = NULLVP;
 
 		redwood_ufs_init();
-		for (int tries = 0; tries < 50; tries++) {
-			if (vnode_lookup("/dev/ufs_ios_sys", 0, &ufs_vp, ctx) == 0 && ufs_vp != NULLVP) {
-				printf("apfs: ufs_root=1 mounting /dev/ufs_ios_sys as /\n");
-				int err = apfs_mount_common(mp, ufs_vp, ctx, c, v);
-				vnode_put(ufs_vp);
-				return err;
-			}
-			delay_for_interval(20, NSEC_PER_MSEC);
+		if (ufs_bmajor >= 0 && bdevvp(makedev(ufs_bmajor, 0), &ufs_vp) == 0 && ufs_vp != NULLVP) {
+			printf("apfs: ufs_root=1 mounting bdev(%d,0) /dev/ufs_ios_sys as /\n", ufs_bmajor);
+			return apfs_mount_common(mp, ufs_vp, ctx, c, v);
 		}
-		printf("apfs: ufs_root=1 could not find /dev/ufs_ios_sys, falling back to md0\n");
+		printf("apfs: ufs_root=1 bdevvp(%d,0) failed, falling back to md0\n", ufs_bmajor);
 	}
 	return apfs_mount_common(mp, devvp, ctx, c, v);
 }

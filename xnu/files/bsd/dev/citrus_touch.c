@@ -1226,18 +1226,6 @@ nvt_host_download(const uint8_t *fw, uint32_t fwsize, const char *name)
 			/* keep configured nvt_spi_hz for reports (default 8 MHz) */
 			geni_spi_hz(nvt_spi_hz);
 			geni_spi_mode(0);
-			/* Send normal-mode / wake command (0x11) to HOST_CMD (0x50) */
-			{
-				bool page_ok = nvt_set_page(nvt_event_buf);
-				bool wr_ok = false;
-				if (page_ok) {
-					uint8_t cmd[2] = { NVT_EVENT_MAP_HOST_CMD, 0x11 };
-					wr_ok = nvt_write(cmd, 2);
-					sleep_ms(10);
-				}
-				printf("citrus-touch: Novatek wake cmd 0x11 page_ok=%u wr_ok=%u\n",
-				    page_ok ? 1u : 0u, wr_ok ? 1u : 0u);
-			}
 			nvt_page_set = nvt_set_page(nvt_event_buf);
 			return true;
 		}

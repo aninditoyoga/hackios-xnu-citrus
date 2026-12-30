@@ -199,6 +199,33 @@ spmi_read(const struct peripheral *p, uint8_t reg, uint8_t *bytes, uint32_t coun
 	return problem;
 }
 
+/* Read-only helper for other citrus drivers (e.g. citrus_touch.c regulator status checks). */
+int citrus_spmi_read_reg(uint16_t ppid, uint8_t reg, uint8_t *out);
+int
+citrus_spmi_read_reg(uint16_t ppid, uint8_t reg, uint8_t *out)
+{
+	struct peripheral tmp = { .name = "query", .id = ppid, .found = false, .channel = 0 };
+	uint32_t channels = 512;
+
+	if (arb_core == 0 || arb_observer == 0 || out == NULL) {
+		return -1;
+	}
+	for (uint32_t n = 0; n < channels; n++) {
+		uint32_t map = rd(arb_core + ARB_CHANNEL(n));
+
+		if (map == 0 || ((map >> 8) & 0xfff) != ppid) {
+			continue;
+		}
+		tmp.found = true;
+		tmp.channel = (uint16_t)n;
+		break;
+	}
+	if (!tmp.found) {
+		return -2;
+	}
+	return spmi_read(&tmp, reg, out, 1) == NULL ? 0 : -3;
+}
+
 /*
  * Which channel is that peripheral's. Several can be: one per system that may write to it. As
  * Linux chooses: the first, unless a later one is ours to write through.

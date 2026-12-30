@@ -1759,12 +1759,44 @@ use_engine_pins(void)
 	gpio_configure(PIN_INT, 0, PULL_UP, 8, false);         /* an input; the chip pulls it low for a report */
 }
 
+extern int citrus_spmi_read_reg(uint16_t ppid, uint8_t reg, uint8_t *out);
+
+static void
+show_pmic_regs(void)
+{
+	static const struct {
+		const char *name;
+		uint16_t ppid;
+		uint8_t reg;
+	} q[] = {
+		{ "pm6125_l9 EN_CTL", 0x148, 0x46 },
+		{ "pm6125_l9 VSET_LB", 0x148, 0x40 },
+		{ "lcdb STS1", 0x3ec, 0x08 },
+		{ "lcdb MODULE_RDY", 0x3ec, 0x45 },
+		{ "lcdb EN_CTL", 0x3ec, 0x46 },
+	};
+
+	for (unsigned i = 0; i < sizeof(q) / sizeof(q[0]); i++) {
+		uint8_t val = 0;
+		int rc = citrus_spmi_read_reg(q[i].ppid, q[i].reg, &val);
+
+		if (rc == 0) {
+			printf("citrus-touch: spmi %s (ppid %#x reg %#x) = %#x\n",
+			    q[i].name, q[i].ppid, q[i].reg, val);
+		} else {
+			printf("citrus-touch: spmi %s (ppid %#x reg %#x) err %d\n",
+			    q[i].name, q[i].ppid, q[i].reg, rc);
+		}
+	}
+}
+
 static bool
 bring_up(void)
 {
 	const char *problem;
 	uint32_t spi_hz = 400000;
 
+	show_pmic_regs();
 	show_gcc("as found");
 	if (steps < 1) {
 		printf("citrus-touch: stopping after the clock controller's state (steps %u)\n", steps);

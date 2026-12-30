@@ -377,6 +377,30 @@ hc_make_read(struct hc_cmd *c, uint8_t lun, uint8_t tag, uint32_t lba, uint32_t 
 }
 
 static void
+hc_make_write(struct hc_cmd *c, uint8_t lun, uint8_t tag, uint32_t lba, uint32_t blocks)
+{
+	uint32_t bytes = blocks * BLOCK;
+
+	bzero(c, sizeof(*c));
+	c->upiu[0] = UPIU_COMMAND;
+	c->upiu[1] = UPIU_FLAG_WRITE;           /* simple task attribute, host-to-device */
+	c->upiu[2] = lun;
+	c->upiu[3] = tag;
+	c->upiu[12] = (uint8_t)(bytes >> 24);
+	c->upiu[13] = (uint8_t)(bytes >> 16);
+	c->upiu[14] = (uint8_t)(bytes >> 8);
+	c->upiu[15] = (uint8_t)bytes;
+	c->upiu[16] = 0x2a;                     /* WRITE(10) — whitelisted strictly for ios_data */
+	c->upiu[18] = (uint8_t)(lba >> 24);
+	c->upiu[19] = (uint8_t)(lba >> 16);
+	c->upiu[20] = (uint8_t)(lba >> 8);
+	c->upiu[21] = (uint8_t)lba;
+	c->upiu[23] = (uint8_t)(blocks >> 8);
+	c->upiu[24] = (uint8_t)blocks;
+	c->dw0 = UTRD_CT_UFS | UTRD_DD_OUT;
+}
+
+static void
 hc_make_tur(struct hc_cmd *c, uint8_t lun, uint8_t tag)
 {
 	bzero(c, sizeof(*c));
@@ -848,6 +872,72 @@ ufshc_read(uint8_t lun, uint64_t offset, uint8_t *dst, uint64_t len)
 			}
 			head++;
 		}
+	}
+	return error;
+}
+
+/*
+ * Write block-aligned bytes [offset, offset + len) to LUN lun, restricted strictly
+ * to ios_data (sda13: UFS_IOS_DATA_WRITE_MIN .. UFS_IOS_DATA_WRITE_END - 1).
+ */
+int
+ufshc_write(uint8_t lun, uint64_t offset, const uint8_t *src, uint64_t len)
+{
+	uint32_t per = hc_slot_buffer / BLOCK;
+	uint64_t first = offset / BLOCK;
+	uint64_t total_blocks = len / BLOCK;
+	int error = 0;
+
+	if (!hc_usable || !hc_in || hc_dead || hc_closed) {
+		return ENXIO;
+	}
+	if ((offset % BLOCK) != 0 || (len % BLOCK) != 0 || total_blocks == 0) {
+		return EINVAL;
+	}
+	if (first < UFS_IOS_DATA_WRITE_MIN || total_blocks > UFS_IOS_DATA_WRITE_END ||
+	    first > UFS_IOS_DATA_WRITE_END - total_blocks || first + total_blocks > 0xffffffffULL) {
+		return EROFS;
+	}
+	while (len > 0 && error == 0) {
+		uint64_t lba = offset / BLOCK;
+		uint64_t blocks = len / BLOCK;
+		uint32_t bytes;
+		struct hc_slot *s;
+		struct hc_cmd c;
+		char what[64];
+
+		if (blocks > per) {
+			blocks = per;
+		}
+		bytes = (uint32_t)(blocks * BLOCK);
+		s = hc_take(true);
+		if (s == NULL) {
+			return ENXIO;
+		}
+		memcpy(s->data, src, bytes);
+		FlushPoC_DcacheRegion((vm_offset_t)s->data, bytes);
+		hc_make_write(&c, lun, (uint8_t)s->number, (uint32_t)lba, (uint32_t)blocks);
+		error = hc_place(s, &c, bytes);
+		if (error == 0) {
+			error = hc_ring(s);
+		}
+		if (error != 0) {
+			hc_give(s);
+			return error;
+		}
+		snprintf(what, sizeof(what), "WRITE LUN %u, blocks %llu..%llu",
+		    lun, (unsigned long long)lba, (unsigned long long)(lba + blocks - 1));
+		error = hc_complete(s, what, false);
+		if (error == 0) {
+			os_atomic_inc(&hc_requests, relaxed);
+			os_atomic_add(&hc_bytes, bytes, relaxed);
+		}
+		if (error != ETIMEDOUT) {
+			hc_give(s);
+		}
+		offset += bytes;
+		src += bytes;
+		len -= bytes;
 	}
 	return error;
 }

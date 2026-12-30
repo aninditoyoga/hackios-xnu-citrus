@@ -98,7 +98,7 @@ Branch `ios27` ports Scion's **iOS 27 (`xnu-12377.121.6`, Darwin Kernel Version 
   - **Free/available RAM**: **`~2444 MB` available** (`2139 MB` free + `305 MB` files) vs ~302 MB in RAM boot.
   - **Full iOS 16.5 SpringBoard verified** on hardware (`Dismissing boot logo` → `systemShellDidFinishLaunching` → `didFinishFirstBoot`, `Spotlight` active).
   - **600 s UFS native run stats**: **143,222 reads, 0 errors, 586,637,312 bytes (~559.5 MB)** in **11.31 s** (~52 MB/s, 1 slot), clean handoff back to UEFI's transfer list.
-  - **Opt-in `ufs_data=1` verified (read-only smoke test)**: `/dev/ufs_ios_data` (`sda13`, 16.0 GiB, flashed with `root.apfs`) mounts cleanly at `/private/var` (`return 0`), alongside `/` (`ios_sys`) and `/redwood` (`root-oslog.apfs`).
+  - **Opt-in `ufs_data=1` verified**: `/dev/ufs_ios_data` (`sda13`, 16.0 GiB) mounts cleanly at `/private/var` (`return 0`), alongside `/` (`ios_sys`) and `/redwood` (`root-oslog.apfs`); `ufshc_write()` + `hc_refusal()` whitelist `WRITE(10/16)` strictly within `ios_data` LBA range (`10307578..14501882`).
 - **Buttons (`citrus_buttons=1`)**:
   - **Power** (`KPDPWR_N`) and **Volume Down** work via PMIC arbiter (`system 0`, channel `128`).
   - **Volume Up** (`GPIO5` of PM6125, `0xc5`) is left alone because UEFI leaves it `pull-down` and only `system 4` owns channel `46`.

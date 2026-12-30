@@ -1811,11 +1811,11 @@ apfs_volume_mount(void)
 		if (datavp == NULLVP) {
 			printf("apfs: ufs_data=1 /dev/ufs_ios_data not found\n");
 		} else {
-			/* Safe read-only mount while UFS native whitelist permits reads only */
+			/* Mount ios_data read-write (ufshc_write is strictly whitelisted to sda13 LBA range) */
 			error = kernel_mount("apfs", NULLVP, NULLVP, "/private/var",
-			    "/dev/ufs_ios_data", 0, MNT_RDONLY | MNT_NOSUID | MNT_NODEV,
+			    "/dev/ufs_ios_data", 0, MNT_NOSUID | MNT_NODEV,
 			    KERNEL_MOUNT_NOAUTH, ctx);
-			printf("apfs: ufs_data=1 mount /dev/ufs_ios_data on /private/var: %d\n", error);
+			printf("apfs: ufs_data=1 mount rw /dev/ufs_ios_data on /private/var: %d\n", error);
 		}
 	}
 	if (!PE_parse_boot_arg_str("apfs_volume", dev, sizeof(dev)) || dev[0] == '\0') {

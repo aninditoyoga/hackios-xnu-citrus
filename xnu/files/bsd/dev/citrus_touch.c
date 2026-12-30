@@ -869,6 +869,7 @@ static uint32_t nvt_fw_len;
 static const char *nvt_fw_name;
 static uint64_t nvt_ready_us;
 static unsigned nvt_recoveries;
+static int nvt_raw_dbg;
 
 static bool
 nvt_xfer(const uint8_t *tx, uint8_t *rx, uint32_t length)
@@ -909,6 +910,16 @@ nvt_read(uint8_t *buf, uint32_t length)
 	}
 	/* vendor copies from rbuf+2 into buf+1 */
 	memcpy(buf + 1, rx + 2, length - 1);
+	if (nvt_raw_dbg > 0) {
+		uint32_t n = transfer < 16 ? transfer : 16;
+
+		printf("citrus-touch: nvt_raw tx0=%#x len=%u:", tx[0], length);
+		for (uint32_t i = 0; i < n; i++) {
+			printf(" %02x", rx[i]);
+		}
+		printf("\n");
+		nvt_raw_dbg--;
+	}
 	return true;
 }
 
@@ -1207,6 +1218,7 @@ nvt_host_download(const uint8_t *fw, uint32_t fwsize, const char *name)
 
 			/* Give FW a moment to settle instead of hammering SPI with 50x 0xA3 polls */
 			sleep_ms(50);
+			nvt_raw_dbg = 5;
 			{
 				uint8_t st[8];
 

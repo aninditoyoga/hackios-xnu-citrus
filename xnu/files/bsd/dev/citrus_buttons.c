@@ -205,7 +205,7 @@ int
 citrus_spmi_read_reg(uint16_t ppid, uint8_t reg, uint8_t *out)
 {
 	struct peripheral tmp = { .name = "query", .id = ppid, .found = false, .channel = 0 };
-	uint32_t channels = 512;
+	uint32_t channels = 256;
 
 	if (arb_core == 0 || arb_observer == 0 || out == NULL) {
 		return -1;

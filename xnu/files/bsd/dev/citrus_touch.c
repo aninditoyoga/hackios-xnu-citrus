@@ -1796,7 +1796,6 @@ bring_up(void)
 	const char *problem;
 	uint32_t spi_hz = 400000;
 
-	show_pmic_regs();
 	show_gcc("as found");
 	if (steps < 1) {
 		printf("citrus-touch: stopping after the clock controller's state (steps %u)\n", steps);
@@ -2021,6 +2020,9 @@ touch_thread(__unused void *parameter, __unused wait_result_t result)
 								if (chg || int_now == 0) {
 									chg_logged++;
 								}
+							}
+							if (stats.reports == 500) {
+								show_pmic_regs();
 							}
 							if (chg) {
 								memcpy(last_rpt, report, 16);

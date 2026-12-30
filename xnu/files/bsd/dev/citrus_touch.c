@@ -1841,6 +1841,7 @@ bring_up(void)
 		printf("citrus-touch: stopping after the engine's setup (steps %u)\n", steps);
 		return false;
 	}
+	show_gpio_state("before pins");
 	use_engine_pins();
 	show_gpio_state("pins set");
 	touch_reset();

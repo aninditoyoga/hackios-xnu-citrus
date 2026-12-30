@@ -1205,8 +1205,8 @@ nvt_host_download(const uint8_t *fw, uint32_t fwsize, const char *name)
 		if (nvt_check_fw_reset_state(NVT_RESET_STATE_INIT, 50)) {
 			uint8_t info[18];
 
-			/* Give FW a moment to settle instead of hammering SPI with 50x 0xA3 polls */
-			sleep_ms(50);
+			/* Match Android MIUI nvt_ts_resume timing (~400 us between FW download and FW info) */
+			sleep_us(400);
 			nvt_set_page(nvt_event_buf | NVT_EVENT_MAP_FWINFO);
 			memset(info, 0, sizeof(info));
 			info[0] = NVT_EVENT_MAP_FWINFO;

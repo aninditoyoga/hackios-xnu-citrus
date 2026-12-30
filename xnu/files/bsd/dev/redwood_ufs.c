@@ -574,12 +574,17 @@ ufs_read(uint32_t part, uint64_t offset, uint8_t *dst, uint64_t len)
  * which is slower and right. Nothing of iOS waits on this but the writer itself: the data volume
  * is in memory (ramfs) and only its copy for the next boot is written here.
  */
+extern int ufshc_write(uint8_t lun, uint64_t offset, const uint8_t *src, uint64_t len);
+
 static int
 ufs_write(uint32_t part, uint64_t offset, const uint8_t *src, uint64_t len)
 {
 	uint64_t nbs, per;
 	int error = 0;
 
+	if (ufs_page == NULL && ufs_native_on && part == 1) {
+		return ufshc_write(ufs_lun[part], ufs_lun_offset[part] + offset, src, len);
+	}
 	if (!ufs_ready || ufs_write_part < 0 || part != (uint32_t)ufs_write_part) {
 		ufs_write_refused++;
 		return EROFS;

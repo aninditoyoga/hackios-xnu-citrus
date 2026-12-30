@@ -90,6 +90,24 @@ Branch `ios27` ports Scion's **iOS 27 (`xnu-12377.121.6`, Darwin Kernel Version 
 
 ## What works
 
+### POCO M3 (`citrus`, SM6115) — Native UFS 2.1 Dual-Boot Status
+
+- **Native UFS 2.1 (`ufshc@4804000`) via `HALIOMMUDxe` (`ufs_ldr_iommu=1 ufs_citrus_native=1 ufs_root=1`)**:
+  - GPT parsed cleanly on hardware: `ios_sys` (`sda12`, 4.0 GiB) and `ios_data` (`sda13`, 16.0 GiB).
+  - Direct root boot from `/dev/ufs_ios_sys` **without uploading the 2.4 GB `system.apfs` to RAM** (only `root-oslog.apfs` is loaded as `/dev/md0`, redirected from `stage0`'s `/dev/md1` mount under `ufs_root=1`).
+  - **Free/available RAM**: **`~2444 MB` available** (`2139 MB` free + `305 MB` files) vs ~302 MB in RAM boot.
+  - **Full iOS 16.5 SpringBoard verified** on hardware (`Dismissing boot logo` → `systemShellDidFinishLaunching` → `didFinishFirstBoot`, `Spotlight` active).
+  - **600 s UFS native run stats**: **143,222 reads, 0 errors, 586,637,312 bytes (~559.5 MB)** in **11.31 s** (~52 MB/s, 1 slot), clean handoff back to UEFI's transfer list.
+- **Buttons (`citrus_buttons=1`)**:
+  - **Power** (`KPDPWR_N`) and **Volume Down** work via PMIC arbiter (`system 0`, channel `128`).
+  - **Volume Up** (`GPIO5` of PM6125, `0xc5`) is left alone because UEFI leaves it `pull-down` and only `system 4` owns channel `46`.
+- **SPMI Regulators (verified read-only at report #500)**:
+  - `pm6125_l9` (1.8 V): `EN_CTL = 0x80` (ON).
+  - `lcdb` (+5.5 V / -5.5 V): `STS1 = 0x80`, `MODULE_RDY = 0x80`, `EN_CTL = 0x80` (ON & READY).
+- **Touch (`NT36672A`, `tianma`) — in progress**:
+  - Host-download completes cleanly (`110592` bytes, 15 parts, reset state `0xa0`, `FW ver 0x5`, `16 x 36`, `1080 x 2340`).
+  - All 3 firmwares (`tianma`, `truly`, `dump-v04`), `gpio_cs` vs `hw_cs`, `400 kHz` vs `8 MHz`, `tx_only=0/1`, and `GENI_RX_FIFO` drain behave identically (`00 ff ff ff ff ff ff ff ff 0e 0a 00 01 01 01 00`, `int=hi`). Next step is comparing runtime SPI/work traces from rooted Android MIUI `nvt_ts_work_func`.
+
 | Works | Does not work (yet) |
 |---|---|
 | Lock screen, swipe to unlock, home screen with all icons (two pages), stock iOS 16 wallpapers | Cellular, Bluetooth |

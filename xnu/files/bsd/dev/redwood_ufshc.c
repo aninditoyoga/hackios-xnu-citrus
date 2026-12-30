@@ -250,6 +250,9 @@ hc_us_since(uint64_t start)
 
 /* ---- the whitelist: the one check every command passes before it goes into a slot ---- */
 
+#define UFS_IOS_DATA_WRITE_MIN  10307578ULL
+#define UFS_IOS_DATA_WRITE_END  14501883ULL     /* exclusive (ios_data sda13: 10307578..14501882) */
+
 static const char *
 hc_refusal(const uint8_t *upiu, uint32_t dw0, uint32_t lun_mask, bool any_command_type)
 {
@@ -257,25 +260,26 @@ hc_refusal(const uint8_t *upiu, uint32_t dw0, uint32_t lun_mask, bool any_comman
 	uint32_t dd = dw0 & UTRD_DD_MASK;
 	uint64_t expected = (uint64_t)upiu[12] << 24 | (uint64_t)upiu[13] << 16 | (uint64_t)upiu[14] << 8 | upiu[15];
 	uint8_t lun = upiu[2];
+	bool is_write_op = (cdb[0] == 0x2a || cdb[0] == 0x8a);
 
-	/* the data direction: from the device, or none -- never to it */
-	if (dd == UTRD_DD_OUT || dd == UTRD_DD_MASK) {
+	/* the data direction: from the device, none, or host-to-device only for ios_data WRITE(10/16) */
+	if (dd == UTRD_DD_MASK || (dd == UTRD_DD_OUT && !is_write_op)) {
 		return "data from host to device";
 	}
 	if (!any_command_type && (dw0 & UTRD_CT_MASK) != UTRD_CT_UFS) {
 		return "not a UFS storage command type";
 	}
-	/* a SCSI command, and its flags: never W */
+	/* a SCSI command, and its flags: W allowed only for ios_data WRITE(10/16) */
 	if ((upiu[0] & 0x3f) != UPIU_COMMAND) {
 		return "not a SCSI command (a query, task management, NOP, ...)";
 	}
-	if (upiu[1] & UPIU_FLAG_WRITE) {
+	if ((upiu[1] & UPIU_FLAG_WRITE) && !is_write_op) {
 		return "the W flag";
 	}
 	if (upiu[4] & 0x0f) {
 		return "not the SCSI command set";
 	}
-	/* a normal logical unit, and one reads may go to now */
+	/* a normal logical unit, and one commands may go to now */
 	if (lun & LUN_WELL_KNOWN) {
 		return "a well-known logical unit";
 	}
@@ -294,6 +298,28 @@ hc_refusal(const uint8_t *upiu, uint32_t dw0, uint32_t lun_mask, bool any_comman
 		}
 		if (blocks == 0 || expected != blocks * BLOCK) {
 			return "a read whose length is not what the UPIU expects";
+		}
+		return NULL;
+	}
+	case 0x2a:      /* WRITE(10) — restricted strictly to ios_data (sda13) */
+	case 0x8a: {    /* WRITE(16) — restricted strictly to ios_data (sda13) */
+		uint64_t lba = cdb[0] == 0x2a ?
+		    ((uint64_t)cdb[2] << 24 | (uint64_t)cdb[3] << 16 | (uint64_t)cdb[4] << 8 | cdb[5]) :
+		    ((uint64_t)cdb[2] << 56 | (uint64_t)cdb[3] << 48 | (uint64_t)cdb[4] << 40 |
+		    (uint64_t)cdb[5] << 32 | (uint64_t)cdb[6] << 24 | (uint64_t)cdb[7] << 16 |
+		    (uint64_t)cdb[8] << 8 | cdb[9]);
+		uint64_t blocks = cdb[0] == 0x2a ? ((uint64_t)cdb[7] << 8 | cdb[8]) :
+		    ((uint64_t)cdb[10] << 24 | (uint64_t)cdb[11] << 16 | (uint64_t)cdb[12] << 8 | cdb[13]);
+
+		if (dd != UTRD_DD_OUT || (upiu[1] & UPIU_FLAG_WRITE) == 0 || (upiu[1] & UPIU_FLAG_READ) != 0) {
+			return "a write without host-to-device direction";
+		}
+		if (blocks == 0 || expected != blocks * BLOCK) {
+			return "a write whose length is not what the UPIU expects";
+		}
+		if (lba < UFS_IOS_DATA_WRITE_MIN || blocks > UFS_IOS_DATA_WRITE_END ||
+		    lba > UFS_IOS_DATA_WRITE_END - blocks) {
+			return "a write outside ios_data (sda13)";
 		}
 		return NULL;
 	}
